@@ -46,3 +46,15 @@ class ModelCheckTests(unittest.TestCase):
             (root / "model-provenance.json").write_text(json.dumps(manifest))
             with self.assertRaisesRegex(ValueError, "fixed revision"):
                 prepare_model(root, offline=True)
+
+    def test_offline_cache_rejects_files_outside_the_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot = root / "snapshot"
+            snapshot.mkdir()
+            (snapshot / "old-config.json").write_text("{}")
+            manifest = {"model": DEFAULT_MODEL, "revision": REVISION,
+                        "files": {name: {} for name in MODEL_FILES}}
+            (root / "model-provenance.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "unexpected model file"):
+                prepare_model(root, offline=True)

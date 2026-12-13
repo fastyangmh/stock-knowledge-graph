@@ -6,6 +6,7 @@ research bundles and audit. This is not financial data or semantic quality valid
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import importlib.metadata
 import json
@@ -16,11 +17,13 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from unittest.mock import patch
 
 from .bundle_audit import audit_bundle
+from .collect_official import atomic_bytes
 from .core import ROOT, now
-from .research import guarded, run
+from .research import file_digest, guarded, run
 from .research_history import canonical
 from .semantic import DEFAULT_MODEL
 
@@ -38,62 +41,67 @@ def _require(condition, message):
         raise ValueError(message)
 
 
-def _hash(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def prepare_model(destination, *, offline=False):
-    """Download an immutable snapshot, or verify previously recorded Hub hashes.
-
-Hub ETags identify LFS bytes by SHA256 and regular files by Git blob SHA1.
-Offline evidence must originate from a prior successful online acquisition.
-"""
+    """Verify the complete pinned snapshot before the loader can open it."""
     root = guarded(destination)
-    root.mkdir(parents=True, exist_ok=True)
-    manifest_path = root / 'model-provenance.json'
-    model = root / 'snapshot'
-    if offline:
-        manifest = json.loads(manifest_path.read_text())
-        _require(manifest['model'] == DEFAULT_MODEL and manifest['revision'] == REVISION,
-                 'model provenance identity differs')
-        _require(set(manifest['files']) == set(MODEL_FILES), 'incomplete model provenance')
-    else:
-        from huggingface_hub import hf_hub_download, hf_hub_url, get_hf_file_metadata
-        manifest = {'model': DEFAULT_MODEL, 'revision': REVISION, 'retrieved_at': now(),
-                    'origin': 'https://huggingface.co/' + DEFAULT_MODEL, 'files': {}}
-        for name in MODEL_FILES:
-            metadata = get_hf_file_metadata(hf_hub_url(DEFAULT_MODEL, name, revision=REVISION), token=False)
-            _require(metadata.commit_hash == REVISION, 'Hub revision differs')
-            downloaded = Path(hf_hub_download(DEFAULT_MODEL, name, revision=REVISION,
-                                             cache_dir=root / 'hub', token=False))
-            target = model / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(downloaded, target)
-            manifest['files'][name] = {'etag': metadata.etag, 'bytes': metadata.size}
-    for name in MODEL_FILES:
-        path = guarded(model / name)
-        item = manifest['files'][name]
-        _require(path.is_file() and path.stat().st_size == item['bytes'], 'model file size differs: ' + name)
-        sha = _hash(path)
-        if len(item['etag']) == 64:
-            digest = sha
-        else:
-            _require(len(item['etag']) == 40, 'unsupported model ETag')
-            digest = hashlib.sha1(b'blob ' + str(path.stat().st_size).encode() + b'\0' + path.read_bytes()).hexdigest()
-        _require(digest == item['etag'], 'model file hash differs: ' + name)
+    model = guarded(root / 'snapshot')
+    manifest_path = guarded(root / 'model-provenance.json')
+    allowed = {Path(name) for name in MODEL_FILES}
+    allowed.update(parent for name in MODEL_FILES for parent in Path(name).parents)
+    for entry in model.rglob('*'):
+        guarded(entry)
+        _require(entry.relative_to(model) in allowed, 'unexpected model file: ' + entry.name)
+
+    with ExitStack() as stack:
         if offline:
-            _require(sha == item['sha256'], 'model recorded SHA256 differs: ' + name)
-        item['sha256'] = sha
-    hashes = {name: record['sha256'] for name, record in manifest['files'].items()}
-    serialized = json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()
-    _require(hashlib.sha256(serialized).hexdigest() == MODEL_FILES_DIGEST,
-             'model files differ from the fixed revision')
-    if not offline:
-        manifest_path.write_bytes(canonical(manifest))
+            files_root = model
+            manifest = json.loads(manifest_path.read_text())
+            _require(manifest['model'] == DEFAULT_MODEL and manifest['revision'] == REVISION,
+                     'model provenance identity differs')
+            _require(set(manifest['files']) == set(MODEL_FILES), 'incomplete model provenance')
+        else:
+            from huggingface_hub import get_hf_file_metadata, hf_hub_download, hf_hub_url
+
+            root.mkdir(parents=True, exist_ok=True)
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=root)))
+            files_root = stage / 'snapshot'
+            manifest = {'model': DEFAULT_MODEL, 'revision': REVISION, 'retrieved_at': now(),
+                        'origin': 'https://huggingface.co/' + DEFAULT_MODEL, 'files': {}}
+            for name in MODEL_FILES:
+                url = hf_hub_url(DEFAULT_MODEL, name, revision=REVISION)
+                metadata = get_hf_file_metadata(url, token=False)
+                _require(metadata.commit_hash == REVISION, 'Hub revision differs')
+                downloaded = hf_hub_download(DEFAULT_MODEL, name, revision=REVISION,
+                                             cache_dir=stage / 'hub', token=False)
+                target = files_root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(downloaded, target)
+                manifest['files'][name] = {'etag': metadata.etag, 'bytes': metadata.size}
+
+        for name in MODEL_FILES:
+            path = guarded(files_root / name)
+            item = manifest['files'][name]
+            _require(path.is_file() and path.stat().st_size == item['bytes'], 'model file size differs: ' + name)
+            sha = file_digest(path)
+            if len(item['etag']) == 64:
+                digest = sha
+            else:
+                _require(len(item['etag']) == 40, 'unsupported model ETag')
+                digest = hashlib.sha1(b'blob ' + str(path.stat().st_size).encode() + b'\0' + path.read_bytes()).hexdigest()
+            _require(digest == item['etag'], 'model file hash differs: ' + name)
+            if offline:
+                _require(sha == item['sha256'], 'model recorded SHA256 differs: ' + name)
+            item['sha256'] = sha
+        hashes = {name: record['sha256'] for name, record in manifest['files'].items()}
+        serialized = json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()
+        _require(hashlib.sha256(serialized).hexdigest() == MODEL_FILES_DIGEST,
+                 'model files differ from the fixed revision')
+        if not offline:
+            for name in MODEL_FILES:
+                target = guarded(model / name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(files_root / name, target)
+            atomic_bytes(manifest_path, canonical(manifest))
     return model, manifest
 
 
@@ -170,6 +178,7 @@ def run_scenarios(destination, loader):
         with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as conn:
             vectors = {node: hashlib.sha256(vector).hexdigest()
                        for node, vector in conn.execute('SELECT node_id,vector FROM embeddings ORDER BY node_id')}
+        _require(set(vectors) == {'doc:d1', 'doc:d2', 'doc:d3'}, name + ': missing or unexpected vectors')
         changed = sorted(n for n in vectors if n in previous_vectors and vectors[n] != previous_vectors[n])
         _require(changed == (['doc:d1'] if index == 2 else []), name + ': unexpected vector changes')
         edges = {e['id']: e for graph in bundle.graphs.values() for e in graph['edges']
@@ -186,13 +195,15 @@ def run_scenarios(destination, loader):
             _require(edges == previous_edges, 'cached graph differs')
         if index == 3:
             _require(edges != previous_edges, 'mapping did not change exported relationships')
-            _require(not any(e['source'] == 'stock:TW:1000' or e['target'] == 'stock:TW:1000'
-                             for e in edges.values()), 'stale stock mapping evidence')
+            stock_pairs = {(e['source'], e['target']) for e in edges.values()
+                           if e['source'].startswith('stock:') and e['target'].startswith('stock:')}
+            _require(stock_pairs == {('stock:TW:1001', 'stock:TW:1002')},
+                     'updated stock pair missing or stale')
         for path, digest in prior_hashes.items():
-            _require(_hash(path) == digest, 'old bundle was modified')
+            _require(file_digest(path) == digest, 'old bundle was modified')
         for path in database.parent.rglob('*'):
             if path.is_file():
-                prior_hashes[path] = _hash(path)
+                prior_hashes[path] = file_digest(path)
         results.append({'scenario': name, 'analysis': stats, 'loader_calls': len(loaded),
                         'encoded_text_sha256': [hashlib.sha256(t.encode()).hexdigest() for t in encoded_texts],
                         'vector_sha256': vectors, 'changed_vectors': changed, 'numeric_excluded': True,
@@ -221,7 +232,7 @@ def main(argv=None):
                               'processor': platform.processor(), 'cpu_count': os.cpu_count(), 'python': platform.python_version(),
                               'device': 'cpu', 'packages': {p: importlib.metadata.version(p) for p in
                                   ('sentence-transformers', 'torch', 'transformers', 'huggingface-hub', 'numpy')}},
-              'lock_sha256': _hash(ROOT / 'uv.lock'), 'source_sha256': _hash(Path(__file__)),
+              'lock_sha256': file_digest(ROOT / 'uv.lock'), 'source_sha256': file_digest(Path(__file__)),
               'commands': {}, 'passed': False, 'exit_code': 1,
               'linux_target_acceptance': False}
     for name, command in {'commit': ['git', 'rev-parse', 'HEAD'], 'dirty': ['git', 'status', '--porcelain'],
