@@ -25,8 +25,8 @@ from zoneinfo import ZoneInfo
 
 from .core import ROOT
 from .dates import iso_date, timestamp
-from .safety import exclusive_lock, private_path
-from .http_evidence import body_metadata, capture_response, capture_failure_response
+from .safety import exclusive_lock, guarded_private_path as _target
+from .http_evidence import ResponseBytes, body_metadata, capture_response, capture_failure_response
 from .collect_official import save_failure
 
 MAX_BYTES = 20_000_000
@@ -134,9 +134,10 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
     rows = list(reader)
     profile = {"columns": headers, "row_count": len(rows), "date_distribution": {},
                "selected_symbol_rows": {symbol: 0 for symbol in sorted(requested)},
-               "missing_symbols": [], "selected_value_validation": "not_run"}
+               "missing_symbols": None, "profile_complete": False, "selected_value_validation": "not_run"}
     mapped_rows = []
     seen = set()
+    duplicate_symbols = set()
     try:
         for row in rows:
             if None in row or any(v is None for v in row.values()):
@@ -146,12 +147,15 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             profile["date_distribution"][day] = profile["date_distribution"].get(day, 0) + 1
             symbol = mapped["symbol"]
             if symbol in seen:
-                raise ValueError("duplicate symbol in full source file")
+                duplicate_symbols.add(symbol)
             seen.add(symbol)
             if symbol in requested:
                 profile["selected_symbol_rows"][symbol] += 1
                 mapped_rows.append(mapped)
         profile["missing_symbols"] = sorted(requested - seen)
+        profile["profile_complete"] = True
+        if duplicate_symbols:
+            raise ValueError("duplicate symbol in full source file")
         if set(profile["date_distribution"]) != {expected_date}:
             raise ValueError("stale/mixed source date; refuse to relabel data")
         if profile["missing_symbols"]:
@@ -180,8 +184,6 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             record.update(price_basis="source_unadjusted", price_unit="source_reported", turnover_unit="source_reported",
                           missing_price_fields=[key for key in ("open", "high", "low", "close") if record[key] is None])
             records[symbol] = record
-        if set(records) != requested:
-            raise ValueError("requested symbol coverage incomplete: " + ",".join(sorted(requested-set(records))))
     except ValueError as exc:
         profile["selected_value_validation"] = "failed"
         exc.profile = profile
@@ -216,13 +218,6 @@ def fetch(feed: str) -> bytes:
             retry = (exc.headers or {}).get("Retry-After", "")
             time.sleep(min(int(retry), 30) if retry.isdigit() else 2**attempt)
     raise AssertionError("unreachable")
-
-
-def _target(path) -> Path:
-    original = Path(path).absolute()
-    if original.is_symlink() or any(parent.is_symlink() for parent in original.parents):
-        raise ValueError("symlink output is not allowed")
-    return private_path(original)
 
 
 def _atomic(path: Path, content: bytes) -> None:
@@ -291,14 +286,22 @@ def ingest(body: bytes, feed: str, symbols, expected_date: str, *, db, output, o
         try:
             conn.execute("BEGIN IMMEDIATE")
             added = store(conn, payload, acquisition)
+            payload.update(acquisition=acquisition, snapshot_path=raw.relative_to(destination).as_posix())
+            receipt_bytes = encode_json(payload)
+            receipt_hash = hashlib.sha256(receipt_bytes).hexdigest()
+            receipt = _target(destination / "receipts" / (receipt_hash + ".json"))
+            if receipt.exists():
+                if receipt.read_bytes() != receipt_bytes:
+                    raise ValueError("immutable observation receipt was changed")
+            else:
+                _atomic(receipt, receipt_bytes)
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
         finally:
             conn.close()
-        payload.update(acquisition=acquisition, inserted_observations=added,
-                       snapshot_path=raw.relative_to(destination).as_posix())
+        payload.update(inserted_observations=added, receipt_path=receipt.relative_to(destination).as_posix())
         _atomic(report, encode_json(payload))
     return payload
 
@@ -323,7 +326,11 @@ def main(argv=None):
     try:
         if args.input:
             with args.input.open("rb") as source:
-                body = source.read(MAX_BYTES+1)
+                body = source.read(MAX_BYTES + 1)
+                if len(body) > MAX_BYTES:
+                    metadata = body_metadata(body, None)
+                    body = ResponseBytes(body[:MAX_BYTES], {**metadata, "body_truncated": True})
+                    raise ValueError("Local file exceeds size limit")
         else:
             body = fetch(args.market)
         observed = datetime.now(timezone.utc).isoformat(timespec="microseconds")

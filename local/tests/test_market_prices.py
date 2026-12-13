@@ -147,6 +147,40 @@ class StorageTests(unittest.TestCase):
         return ingest(fixture() if body is None else body, "twse", ["1000", "1001"], DAY,
                       db=self.db, output=self.out, observed_at=when, acquisition="local_file_unverified", **kwargs)
 
+    def test_receipt_remains_available_after_later_observation(self):
+        first = self.load()
+        second = self.load(when="2020-01-04T00:00:00+00:00")
+        self.assertNotEqual(first["receipt_path"], second["receipt_path"])
+        self.assertEqual(self.load()["receipt_path"], first["receipt_path"])
+        for report in (first, second):
+            receipt = json.loads((self.out/report["receipt_path"]).read_text())
+            self.assertEqual(receipt["observed_at"], report["observed_at"])
+            self.assertEqual(receipt["raw_sha256"], report["raw_sha256"])
+            self.assertEqual(receipt["content_type_status"], report["content_type_status"])
+
+    def test_local_input_limit_records_only_the_captured_prefix(self):
+        source = self.root / "input.csv"
+        source.write_bytes(fixture())
+        with patch('local.market_prices.MAX_BYTES', 20), self.assertRaises(ValueError):
+            main(['--market', 'twse', '--symbols', '1000', '--expected-date', DAY,
+                  '--input', str(source), '--db', str(self.db), '--output', str(self.out)])
+        failure = json.loads(next(self.out.glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertTrue(failure['body_truncated'])
+        self.assertIsNone(failure['sha256'])
+        self.assertEqual((self.out/failure['path']).read_bytes(), fixture()[:20])
+
+    def test_duplicate_rows_keep_complete_date_and_selection_counts(self):
+        lines = fixture().splitlines(keepends=True)
+        source = self.root / "duplicate.csv"
+        source.write_bytes(lines[0] + lines[1] + lines[1] + lines[2])
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            main(['--market', 'twse', '--symbols', '1000', '1001', '1002', '--expected-date', DAY,
+                  '--input', str(source), '--db', str(self.db), '--output', str(self.out)])
+        failure = json.loads(next(self.out.glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertEqual(failure['profile']['date_distribution'], {DAY: 3})
+        self.assertEqual(failure['profile']['selected_symbol_rows'], {'1000': 2, '1001': 1, '1002': 0})
+        self.assertEqual(failure['profile']['missing_symbols'], ['1002'])
+
     def query(self, sql):
         conn = sqlite3.connect(self.db)
         try:

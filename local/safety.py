@@ -19,6 +19,13 @@ def private_path(path):
     return resolved
 
 
+def guarded_private_path(path) -> Path:
+    original = Path(path).absolute()
+    if original.is_symlink() or any(parent.is_symlink() for parent in original.parents):
+        raise ValueError("symlink output is not allowed")
+    return private_path(original)
+
+
 @contextmanager
 def exclusive_lock(resource):
     import fcntl  # This project targets Linux/NAS, not Windows.

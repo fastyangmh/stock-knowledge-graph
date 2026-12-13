@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from .core import ROOT, now
 from .source_registry import load_approved
-from .safety import exclusive_lock, private_path
+from .safety import exclusive_lock, guarded_private_path, private_path
 from zoneinfo import ZoneInfo
 from .dates import timestamp
 from .research_history import validate_symbols
@@ -84,7 +84,7 @@ def save_failure(out, item, completed, stage, exc, body=None):
         failure["profile"] = exc.profile
     if captured is not None:
         relative = f"failures/{attempt_id}.bin"
-        atomic_bytes(out / relative, captured)
+        atomic_bytes(guarded_private_path(out / relative), captured)
         truncated = failure.get("body_truncated", False)
         checksum = hashlib.sha256(captured).hexdigest()
         failure.update(path=relative, bytes=len(captured), body_truncated=truncated,
@@ -93,7 +93,7 @@ def save_failure(out, item, completed, stage, exc, body=None):
         failure.update(path=None, bytes=None, body_truncated=None, sha256=None)
     report = {"schema_version": "1.0", "status": "failed", "generated_at": now(),
               "datasets": completed, "failure": failure}
-    atomic_bytes(out / f"retrieval-failure-{attempt_id}.json",
+    atomic_bytes(guarded_private_path(out / f"retrieval-failure-{attempt_id}.json"),
                  (json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
 
 
