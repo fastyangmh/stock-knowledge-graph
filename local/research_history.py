@@ -32,9 +32,17 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def canonical(value) -> bytes:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
-                      separators=(",", ":")).encode("utf-8")
+def canonical(value, *, max_bytes=None) -> bytes:
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    if max_bytes is None:
+        return encoder.encode(value).encode("utf-8")
+    result = bytearray()
+    for chunk in encoder.iterencode(value):
+        encoded = chunk.encode("utf-8")
+        if len(result) + len(encoded) > max_bytes:
+            raise ValueError("json_size_budget_exceeded")
+        result.extend(encoded)
+    return bytes(result)
 
 
 def strict_json(body: bytes) -> dict:
@@ -209,7 +217,9 @@ and contradictory same-time revisions fail instead of choosing silently.
         updates_selected_doc = any(d["document_id"] in selected["documents"] for d in payload.get("documents", []))
         if not relevant and not updates_selected_doc:
             continue
-        used.append({"sha256": checksum, "observed_at": observed_at, "recorded_at": recorded_at})
+        used.append({"sha256": checksum, "observed_at": observed_at, "recorded_at": recorded_at,
+                     "metadata": copy.deepcopy(payload["metadata"]),
+                     "sources": copy.deepcopy(payload.get("sources", []))})
         warnings.update(quality["warnings"])
         for source in payload.get("sources", []):
             keep("sources", source["source_id"], source, observed)
@@ -239,6 +249,8 @@ and contradictory same-time revisions fail instead of choosing silently.
                 if available > cutoff:
                     continue
                 item = copy.deepcopy(metric)
+                item["source_available_at"] = metric["available_at"]
+                item["observed_at"] = observed_at
                 item["available_at"] = max(available, observed, recorded).isoformat(timespec="microseconds")
                 item["input_snapshot_sha256"] = checksum
                 item["registered_at"] = recorded_at
