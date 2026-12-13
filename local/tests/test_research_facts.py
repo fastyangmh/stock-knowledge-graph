@@ -76,6 +76,67 @@ class ResearchFactsTests(unittest.TestCase):
             self.execute(prices_db=database, price_snapshots=snapshots, trade_date='2020-01-02')
         self.assertEqual((self.runs/'latest.json').read_bytes(), pointer)
 
+    def test_market_scope_requires_matching_target_observations(self):
+        from local.market_prices import ingest
+        from test_market_graph import CSV
+        database, snapshots = self.root/'market.db', self.root/'raw'
+        ingest(CSV, 'twse', ['1000'], '2020-01-02', db=database, output=snapshots,
+               observed_at=T1, acquisition='local_file_unverified')
+        bundle = self.execute(prices_db=database, price_snapshots=snapshots, trade_date='2020-01-02')
+        facts = copy.deepcopy(bundle.facts)
+        facts['facts'] = [row for row in facts['facts'] if row['kind'] != 'market_price']
+        facts['coverage']['TW:1000']['market_price'] = 0
+        bundle.report['research_facts']['count'] = len(facts['facts'])
+        self.rewrite_facts(bundle, facts)
+        with self.assertRaisesRegex(ValueError, 'market_observations'):
+            audit_bundle(self.runs, bundle.report['run'])
+
+    def test_oversized_fact_serialization_stops_before_writing(self):
+        from local.research import atomic_bytes
+        with patch('local.research.atomic_bytes', wraps=atomic_bytes) as writes:
+            with patch('local.bundle_audit.MAX_INPUT_BYTES', 1024):
+                with self.assertRaisesRegex(ValueError, 'json_size_budget'):
+                    self.execute()
+            self.assertFalse(any(call.args[0].name == 'research-facts.json' for call in writes.call_args_list))
+        self.assertFalse((self.runs/'latest.json').exists())
+
+    def test_out_of_range_numeric_fact_does_not_interrupt_catalog(self):
+        from local.bundle_audit import catalog
+        first = self.execute()
+        second = self.execute()
+        facts = copy.deepcopy(first.facts)
+        facts['facts'][0]['value'] = 10**400
+        self.rewrite_facts(first, facts)
+        summary, valid = catalog(self.runs)
+        self.assertEqual(set(valid), {second.report['run']})
+        self.assertEqual(summary['counts']['invalid'], 1)
+
+    def test_history_discovery_and_revisions_share_a_snapshot(self):
+        import sqlite3
+        from local.market_prices import ingest
+        from test_market_graph import CSV
+        database, snapshots = self.root/'market.db', self.root/'raw'
+        ingest(CSV, 'twse', ['1000'], '2020-01-02', db=database, output=snapshots,
+               observed_at=T1, acquisition='local_file_unverified')
+        with sqlite3.connect(database) as setup:
+            setup.execute('PRAGMA journal_mode=WAL')
+        from local.market_graph import HistoryBudget
+        original = HistoryBudget.consume
+        updated = False
+        def on_consume(budget, name, amount):
+            nonlocal updated
+            original(budget, name, amount)
+            if name == 'rows' and not updated:
+                updated = True
+                ingest(CSV.replace(b'11.00', b'12.00'), 'twse', ['1000'], '2020-01-02',
+                       db=database, output=snapshots, observed_at=T2, acquisition='local_file_unverified')
+        with patch.object(HistoryBudget, 'consume', on_consume):
+            bundle = self.execute(prices_db=database, price_snapshots=snapshots,
+                                  trade_date='2020-01-02', known_at=T2, recorded_at=T2)
+        self.assertTrue(updated)
+        prices = [row for row in bundle.facts['facts'] if row['kind'] == 'market_price']
+        self.assertEqual([row['close'] for row in prices], ['11.00'])
+
     def test_rehashed_unknown_schema_is_rejected_instead_of_display_fallback(self):
         bundle = self.execute()
         path = self.runs/bundle.report['run']/'research-facts.json'

@@ -7,7 +7,7 @@
 ## 保存範圍
 
 - 財務與既有籌碼：所選股票在 `known_at` 範圍內，由 normalized ledger replay 選出的全部數值。沿用 availability／observation／local registration 三個 gate、修訂選擇與來源衝突拒絕規則；不是把所有修訂版本重複當作不同事實。
-- 行情：指定 `price_market`、截至 `trade_date` 的本地已保存日期；每股每日選取 cutoff 當時可讀取的最新觀察。每筆重用既有來源、正規化及原始 CSV SHA256 驗證，不沿用提醒前20筆或展示名額。當日仍要求全部所選股票覆蓋；較早各日缺少的股票不補值。
+- 行情：指定 `price_market`、截至 `trade_date` 的本地已保存日期；每股每日選取 cutoff 當時可讀取的最新觀察。日期探索及逐日修訂共用同一 SQLite 唯讀交易。每筆重用既有來源、正規化及原始 CSV SHA256 驗證，不沿用提醒前20筆或展示名額。當日仍要求全部所選股票覆蓋；較早各日缺少的股票不補值。
 - 未提供完整行情三參數時，`scope.market` 明示 `included: false`、`market: null`、`trade_date: null`。空數值集合保留各股零筆 coverage，不捏造樣本。
 
 `--max-information-nodes 0..100` 僅調整展示資訊節點上限，預設100；不改變完整事實內容、提醒門檻或資料來源。圖譜仍只附當日行情，歷史行情保存在獨立契約中。
@@ -36,13 +36,13 @@
 
 ## 稽核與失敗
 
-`report.research_facts` 固定指向 `research-facts.json`，含 schema、SHA256、byte size、筆數與市場範圍。Audit 從同一批捕捉 bytes 計算 hash 和解析內容，驗證 scope、coverage、事實身分、來源、快照連結、時間 gate、數值／期間、行情正規化及 replay 計數。新檔損壞、缺漏、缺 hash 或未知 schema 都失敗，不能退回展示圖。
+`report.research_facts` 固定指向 `research-facts.json`，含 schema、SHA256、byte size、筆數與市場範圍。Audit 從同一批捕捉 bytes 計算 hash 和解析內容，驗證 scope、coverage、事實身分、來源、快照連結、時間 gate、數值／期間、行情正規化、當日行情與報告所列原件的對應，以及 replay 計數。新檔損壞、缺漏、缺 hash 或未知 schema 都失敗，不能退回展示圖。
 
 producer 在暫存目錄執行完整 bundle audit，成功才搬成新版本並更新 `latest.json`。容量或契約失敗不修改舊 bundle／pointer；已登錄的 normalized input 仍可能留在 ledger，沿用原先跨檔非單一交易的界線。
 
 | 預算 | 限制與超額行為 |
 | --- | --- |
-| 單一 JSON | 32 MiB；捕捉前與讀取中皆檢查，不先載入超大 JSON |
+| 單一 JSON | 32 MiB；捕捉前與讀取中皆檢查，事實檔寫入前以相同上限逐段序列化 |
 | 單一新 bundle | 256 MiB；包含 DB、report、完整事實與展示檔 |
 | 目錄 entries | 每 bundle 最多2000，包括目錄；symlink／未知檔拒絕 |
 | 事實筆數 | 100,000；包含三種 kind，不截尾 |
@@ -50,7 +50,7 @@ producer 在暫存目錄執行完整 bundle audit，成功才搬成新版本並�
 | 行情 discovery | 最多100,000 revision rows、5000個可得日期；不採20筆窗口 |
 | 行情各日 revision | 沿用最多10,000筆，包含所選股票的修訂 |
 | 行情 JSON 與 raw 工作量 | 累計 record/source JSON 128 MiB、raw 驗證讀取128 MiB；重複讀取亦計費 |
-| 行情 SQL 工作量 | 共享500萬個已回報 VM steps；每1000 steps回呼，另有每個連線未達回呼粒度的固定餘量；超額明確失敗 |
+| 行情 SQL 工作量 | 共享500萬個已回報 VM steps；每1000 steps回呼，另有一次讀取交易內未達回呼粒度的餘量；超額明確失敗 |
 | 歷史 catalog | 預設50版本、合計256 MiB；沿用 CLI 的明確預算設定 |
 | HTTP preview | 實際服務的圖譜、摘要、網站資產合計64 MiB；不包含不提供HTTP的完整事實／report／DB |
 

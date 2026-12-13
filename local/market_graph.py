@@ -6,7 +6,7 @@ price was observed. No price adjustment, return forecast or buy/sell signal.
 from __future__ import annotations
 import csv
 import hashlib
-from contextlib import closing
+from contextlib import closing, contextmanager
 import io
 import json
 import re
@@ -44,12 +44,8 @@ class HistoryBudget:
         return int(self.exhausted)
 
 
-def read_prices(database, feed: str, symbols, trade_date: str, known_at: str, snapshot_dir=None, *, budget=None) -> list[dict]:
-    info = source_info(feed)
-    symbols = list(symbols)
-    if not symbols or len(set(symbols)) != len(symbols) or any(not re.fullmatch(r"[0-9]{4}", s) for s in symbols):
-        raise ValueError("explicit unique four-digit market symbols are required")
-    target, cutoff = iso_date(trade_date), timestamp(known_at)
+@contextmanager
+def market_snapshot(database, budget=None):
     path = Path(database).absolute()
     if path.is_symlink() or any(p.is_symlink() for p in path.parents) or not path.is_file():
         raise ValueError("market database must be an existing nonsymlink file")
@@ -59,26 +55,40 @@ def read_prices(database, feed: str, symbols, trade_date: str, known_at: str, sn
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
+        if budget:
+            conn.set_progress_handler(budget.progress, 1000)
         kind = conn.execute("SELECT type FROM sqlite_master WHERE name='market_price_observations'").fetchone()
         if kind is None or kind[0] != "table":
             raise ValueError("market_price_observations table is missing")
-        # Count and dates are deliberately bounded before loading data into memory.
-        query = "SELECT * FROM market_price_observations WHERE source_id=? AND trade_date=? AND symbol IN (" + ",".join("?" for _ in symbols) + ")"
+        yield conn
+
+
+def read_prices(database, feed: str, symbols, trade_date: str, known_at: str, snapshot_dir=None, *, budget=None) -> list[dict]:
+    with market_snapshot(database, budget) as conn:
+        return read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, budget=budget)
+
+
+def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, *, budget=None):
+    info = source_info(feed)
+    symbols = list(symbols)
+    if not symbols or len(set(symbols)) != len(symbols) or any(not re.fullmatch(r"[0-9]{4}", s) for s in symbols):
+        raise ValueError("explicit unique four-digit market symbols are required")
+    target, cutoff = iso_date(trade_date), timestamp(known_at)
+    # Count and dates are deliberately bounded before loading data into memory.
+    query = "SELECT * FROM market_price_observations WHERE source_id=? AND trade_date=? AND symbol IN (" + ",".join("?" for _ in symbols) + ")"
+    try:
+        rows = []
+        # Lengths are checked before SQLite transfers record JSON to Python.
         if budget:
-            conn.set_progress_handler(budget.progress, 1000)
-        try:
-            rows = []
-            # Lengths are checked before SQLite transfers record JSON to Python.
-            if budget:
-                sizes = conn.execute(query.replace('SELECT *', 'SELECT length(CAST(record_json AS BLOB))+length(CAST(source_json AS BLOB))') + ' LIMIT 10001',
-                                     (info['source_id'], trade_date, *symbols))
-                for size, in sizes:
-                    budget.consume('record_bytes', size)
-            rows = conn.execute(query + " ORDER BY observed_at LIMIT 10001", (info["source_id"], trade_date, *symbols)).fetchall()
-        except sqlite3.OperationalError as exc:
-            if budget and budget.exhausted:
-                raise ValueError('market history SQL work budget exceeded') from exc
-            raise
+            sizes = conn.execute(query.replace('SELECT *', 'SELECT length(CAST(record_json AS BLOB))+length(CAST(source_json AS BLOB))') + ' LIMIT 10001',
+                                 (info['source_id'], trade_date, *symbols))
+            for size, in sizes:
+                budget.consume('record_bytes', size)
+        rows = conn.execute(query + " ORDER BY observed_at LIMIT 10001", (info["source_id"], trade_date, *symbols)).fetchall()
+    except sqlite3.OperationalError as exc:
+        if budget and budget.exhausted:
+            raise ValueError('market history SQL work budget exceeded') from exc
+        raise
     if len(rows) > 10000:
         raise ValueError("market revision budget exceeded")
     latest = {}

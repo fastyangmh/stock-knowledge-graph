@@ -273,14 +273,14 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                     "triggered_by_category":{category:sum(c["status"] == "triggered"
                         for r in alert_report.values() for c in r["categories"][category])
                         for category in ("price_volume", "monthly_revenue")}}
-            facts_body = canonical(facts)
+            from .bundle_audit import MAX_INPUT_BYTES as json_budget, audit_bundle
+            facts_body = canonical(facts, max_bytes=json_budget)
             atomic_bytes(stage/"research-facts.json", facts_body)
             report["research_facts"] = {"schema_version": facts["schema_version"], "path": "research-facts.json",
                 "sha256": hashlib.sha256(facts_body).hexdigest(), "count": len(facts["facts"]),
                 "size_bytes": len(facts_body), "market": facts["scope"]["market"]}
             report_body = canonical(report)
             atomic_bytes(stage/"report.json", report_body)
-            from .bundle_audit import audit_bundle
             audit_bundle(Path(temporary), name)
             stage.rename(final)
             # A pointer failure leaves a complete but unreferenced bundle, never corrupts the old one.

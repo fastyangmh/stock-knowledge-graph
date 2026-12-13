@@ -5,8 +5,8 @@ Only the bundle auditor exposes validated facts to downstream local readers.
 """
 from __future__ import annotations
 
-import copy
 import hashlib
+import sys
 
 from .research_history import canonical
 
@@ -41,17 +41,17 @@ def build_facts(payload, quality, stock_ids, known_at, prices=(), market=None, t
     facts = []
     for group, kind in (('financial_metrics', 'financial_metric'), ('chip_metrics', 'chip_metric')):
         for record in payload[group]:
-            fact = copy.deepcopy(record)
-            fact.update(kind=kind, source=copy.deepcopy(sources[record['input_snapshot_sha256']][record['source_id']]),
+            fact = dict(record)
+            fact.update(kind=kind, source=sources[record['input_snapshot_sha256']][record['source_id']],
                         recorded_at=record['registered_at'], recorded_at_status='known')
             for field in ('unit', 'currency', 'consolidation', 'value_basis'):
                 fact.setdefault(field, None)
             fact['id'] = fact_id(fact)
             facts.append(fact)
     for item in prices:
-        fact = {**copy.deepcopy(item['record']), 'kind': 'market_price',
+        fact = {**item['record'], 'kind': 'market_price',
                 'stock_id': 'TW:'+item['record']['symbol'], 'source_id': item['source']['source_id'],
-                'source': copy.deepcopy(item['source']), 'observed_at': item['observed_at'],
+                'source': item['source'], 'observed_at': item['observed_at'],
                 'available_at': item['observed_at'], 'source_available_at': None,
                 'recorded_at': None, 'recorded_at_status': 'unknown',
                 'raw_sha256': item['raw_sha256'], 'raw_snapshot_verified': item['raw_snapshot_verified'],
@@ -62,25 +62,20 @@ def build_facts(payload, quality, stock_ids, known_at, prices=(), market=None, t
             'scope': {'stock_ids': sorted(stock_ids), 'known_at': known_at,
                       'market': {'included': market is not None, 'market': market, 'trade_date': trade_date}},
             'time_semantics': TIME_SEMANTICS.copy(),
-            'normalized_snapshots': copy.deepcopy(quality['snapshots']),
+            'normalized_snapshots': quality['snapshots'],
             'coverage': coverage(facts, stock_ids), 'facts': sorted(facts, key=lambda f: f['id'])}
 
 
 def load_market_history(database, feed, symbols, trade_date, known_at, snapshot_dir, budget):
     """All locally saved eligible dates, with bounded work and no backfill IO."""
-    from contextlib import closing
-    from pathlib import Path
     import sqlite3
     from .dates import iso_date, timestamp
     from .market_prices import source_info
-    from .market_graph import read_prices
+    from .market_graph import market_snapshot, read_snapshot_prices
     source = source_info(feed)
     target, cutoff = iso_date(trade_date), timestamp(known_at)
     by_day = {}
-    with closing(sqlite3.connect(Path(database).as_uri()+'?mode=ro', uri=True)) as conn:
-        conn.execute('PRAGMA query_only=ON')
-        conn.execute('PRAGMA trusted_schema=OFF')
-        conn.set_progress_handler(budget.progress, 1000)
+    with market_snapshot(database, budget) as conn:
         sql = ('SELECT symbol,trade_date,observed_at FROM market_price_observations '
                'WHERE source_id=? AND trade_date<=? AND symbol IN ('+','.join('?' for _ in symbols)+') LIMIT 100001')
         try:
@@ -96,10 +91,10 @@ def load_market_history(database, feed, symbols, trade_date, known_at, snapshot_
             if budget.exhausted:
                 raise ValueError('market history SQL work budget exceeded') from exc
             raise
-    result = []
-    for day, members in sorted(by_day.items()):
-        result.extend(read_prices(database, feed, sorted(members), day, known_at,
-                                  snapshot_dir=snapshot_dir, budget=budget))
+        result = []
+        for day, members in sorted(by_day.items()):
+            result.extend(read_snapshot_prices(conn, feed, sorted(members), day, known_at,
+                                      snapshot_dir=snapshot_dir, budget=budget))
     return result
 
 
@@ -108,7 +103,6 @@ def validate_facts(document, report):
         raise ValueError('facts_schema_unsupported')
     if document.get('producer') != PRODUCER:
         raise ValueError('facts_producer_unsupported')
-    import math
     import re
     from zoneinfo import ZoneInfo
     from .dates import iso_date, timestamp
@@ -169,7 +163,7 @@ def validate_facts(document, report):
                     and fact.get('registered_at') == fact['recorded_at'], 'unresolved_snapshot')
             require(isinstance(snapshot.get('sources'), list) and
                     fact['source'] in snapshot['sources'], 'source_provenance_mismatch')
-            require(type(fact.get('value')) in (int, float) and math.isfinite(fact['value']), 'invalid_value')
+            require(type(fact.get('value')) in (int, float) and -sys.float_info.max <= fact['value'] <= sys.float_info.max, 'invalid_value')
             require(isinstance(fact.get('metric'), str) and bool(fact['metric']), 'invalid_metric')
             day = iso_date(fact['period_end'] if kind == 'financial_metric' else fact['trade_date'])
             require(day <= source_available.astimezone(ZoneInfo('Asia/Taipei')).date(), 'future_period')
@@ -186,6 +180,13 @@ def validate_facts(document, report):
                     isinstance(fact.get('raw_sha256'), str) and re.fullmatch(r'[0-9a-f]{64}', fact['raw_sha256']), 'invalid_raw_evidence')
             require(fact.get('acquisition') in ('https_download', 'local_file_unverified'), 'invalid_acquisition')
             _validate_market_fact(fact, market['market'])
+    observed = report['market_observations']
+    fields = ('source_id', 'symbol', 'trade_date', 'observed_at', 'raw_sha256', 'acquisition', 'raw_snapshot_verified')
+    target = [{key: fact[key] for key in fields} for fact in facts
+              if fact['kind'] == 'market_price' and fact['trade_date'] == market['trade_date']]
+    require(isinstance(observed, list) and sorted(target, key=lambda row: row['symbol']) == observed
+            and {row['symbol'] for row in target} == ({sid[3:] for sid in stock_ids} if market['included'] else set()),
+            'market_observations_mismatch')
     require(document.get('coverage') == coverage(facts, stock_ids), 'coverage_mismatch')
     for group, kind in (('financial_metrics', 'financial_metric'), ('chip_metrics', 'chip_metric')):
         require(sum(f['kind'] == kind for f in facts) == report['quality']['counts'][group], 'replay_count_mismatch')

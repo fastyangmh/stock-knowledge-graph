@@ -32,9 +32,17 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def canonical(value) -> bytes:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
-                      separators=(",", ":")).encode("utf-8")
+def canonical(value, *, max_bytes=None) -> bytes:
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    if max_bytes is None:
+        return encoder.encode(value).encode("utf-8")
+    result = bytearray()
+    for chunk in encoder.iterencode(value):
+        encoded = chunk.encode("utf-8")
+        if len(result) + len(encoded) > max_bytes:
+            raise ValueError("json_size_budget_exceeded")
+        result.extend(encoded)
+    return bytes(result)
 
 
 def strict_json(body: bytes) -> dict:
