@@ -18,6 +18,7 @@ from .alerts import RULES, number, text_number, validate as validate_alert
 from .bundle_audit import catalog, _require
 from .core import ROOT
 from .dates import analysis_cutoff, iso_date, timestamp
+from .market_units import DEFINITION_KEYS
 from .event_outcomes import STATES, METRICS, baseline_facts, basis, measure, saved_facts
 from .preview import server_from_files
 from .research import guarded
@@ -75,6 +76,11 @@ def _definition(report, check):
             "config": {k: report["config"][k] for k in CONFIG_KEYS[rule]},
             "formula": check["formula"], "threshold": check["threshold"], "unit": check["unit"],
             "sources": [list(pair) for pair in sources], "price_bases": source_basis}
+    if check["category"] == "price_volume":
+        reviewed = {canonical({k: row.get(k) for k in DEFINITION_KEYS}).decode()
+                    for row in check["evidence"] if row.get("normalization_version") is not None}
+        if reviewed:
+            definition["reviewed_market_bases"] = sorted(reviewed)
     if check["category"] == "monthly_revenue":
         keys = ("normalization_version", "statement_scope", "report_basis", "currency")
         bases = {canonical({k: row[k] for k in keys if row.get(k) is not None}).decode()
