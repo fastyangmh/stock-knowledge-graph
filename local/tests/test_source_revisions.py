@@ -326,3 +326,11 @@ class SourceRevisionTests(unittest.TestCase):
             self.assertFalse(any("payload_json" in query and "SELECT" in query
                                  and "length(" not in query for query in queries))
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+
+    def test_parent_index_must_declare_a_supported_evidence_format(self):
+        path = self.runs/self.original["run"]/"report.json"
+        report = json.loads(path.read_bytes())
+        report["quality"]["revision_parent_evidence"] = None
+        path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "revision_parent"):
+            audit_bundle(self.runs, self.original["run"])

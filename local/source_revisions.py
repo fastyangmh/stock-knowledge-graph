@@ -206,6 +206,9 @@ def audit_revisions(snapshots, entries, facts, stock_ids, cutoff, graphs):
                 or ('revision_payload' in previous and not prior)):
             raise ValueError('conflicting source revision branch')
         prior_payload = prior['revision_payload'] if prior else None
+        if prior_payload is not None and (
+                {row["stock_id"] for row in prior_payload["stocks"]} != {row["stock_id"] for row in payload["stocks"]}):
+            raise ValueError("source revision parent stock scope mismatch")
         validate_transition(notice, activation(payload), prior_payload and prior_payload['source_revision'],
                             prior_payload and activation(prior_payload))
         heads[key] = snapshot
