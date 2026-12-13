@@ -113,6 +113,10 @@ def summarize(events):
     return output
 
 
+def scope_of(bundle):
+    return "unpruned_facts" if bundle.facts is not None else "display_graph_only"
+
+
 def analyze(bundles, analysis_at, config=None, *, cohort=None):
     """Caller provides audited Bundle objects; no file access. Deterministic output."""
     settings = policy(config)
@@ -124,27 +128,30 @@ def analyze(bundles, analysis_at, config=None, *, cohort=None):
     if len({b.report["run"] for b in ordered}) != len(ordered):
         raise ValueError("duplicate research bundle")
     eligible = [b for b in ordered if timestamp(b.report["completed_at"]) <= cutoff]
-    scopes = {"unpruned_facts" if b.facts is not None else "display_graph_only" for b in ordered}
+    scopes = {scope_of(b) for b in ordered}
     if cohort not in (None, "unpruned_facts", "display_graph_only"):
         raise ValueError("unknown event fact cohort")
     if len(scopes) > 1 and cohort is None:
         raise ValueError("mixed fact scopes require an explicit cohort")
     fact_scope = cohort or next(iter(scopes), "display_graph_only")
     version = FACTS_VERSION if fact_scope == "unpruned_facts" else VERSION
-    def scope_of(bundle):
-        return "unpruned_facts" if bundle.facts is not None else "display_graph_only"
     included = [b for b in eligible if scope_of(b) == fact_scope]
     facts_by_run, timeline, events, origins, excluded_events = {}, {}, {}, {}, {}
     counters = Counter()
     for bundle in eligible:
         selected = scope_of(bundle) == fact_scope
-        stock_ids = bundle.facts["scope"]["stock_ids"] if bundle.facts is not None else bundle.graphs
+        rows_by_stock = {}
         if selected and bundle.facts is not None:
             counters["saved_numeric_facts"] += len(bundle.facts["facts"])
             if counters["saved_numeric_facts"] > MAX_FACTS:
                 raise ValueError("saved-fact budget exceeded")
-        for sid in stock_ids if selected else ():
-            facts = saved_facts(bundle, sid)
+            rows_by_stock = {sid: [] for sid in bundle.facts["scope"]["stock_ids"]}
+            for row in bundle.facts["facts"]:
+                rows_by_stock[row["stock_id"]].append(row)
+        elif selected:
+            rows_by_stock = {sid: graph["nodes"] for sid, graph in bundle.graphs.items()}
+        for sid, rows in rows_by_stock.items():
+            facts = saved_facts(bundle, sid, rows)
             facts_by_run[bundle.report["run"],sid] = facts
             timeline.setdefault(sid, []).extend(facts)
             counters["saved_numeric_facts"] += len(facts) if bundle.facts is None else 0

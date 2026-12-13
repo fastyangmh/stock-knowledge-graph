@@ -26,7 +26,9 @@
       if (!['explicit','automatic_single_scope'].includes(report.cohort_selection) ||
           !report.cohorts || !Array.isArray(report.inputs) || !Array.isArray(report.excluded_inputs) ||
           !Array.isArray(report.excluded_events) || report.inputs.length!==report.counts.included_runs ||
-          report.excluded_inputs.length!==report.counts.runs_after_cutoff+report.counts.runs_excluded_by_cohort ||
+          report.excluded_inputs.filter(x=>x.reason==='after_analysis_cutoff').length!==report.counts.runs_after_cutoff ||
+          report.excluded_inputs.filter(x=>x.reason==='different_fact_scope').length!==report.counts.runs_excluded_by_cohort ||
+          report.excluded_inputs.some(x=>x.reason==='different_fact_scope' && x.fact_scope===scope) ||
           report.excluded_events.length!==report.counts.events_excluded_by_origin ||
           report.inputs.some(x=>x.fact_scope!==scope) ||
           report.excluded_inputs.some(x=>!scopes.includes(x.fact_scope) || !['after_analysis_cutoff','different_fact_scope'].includes(x.reason)))

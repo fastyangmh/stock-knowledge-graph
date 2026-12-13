@@ -254,6 +254,28 @@ class CompleteFactStudyTests(unittest.TestCase):
     def test_unknown_contract_does_not_use_graph_fallback(self):
         self.first.facts['schema_version']='unknown'
         with self.assertRaisesRegex(ValueError,'schema'):self.study()
+    def test_normalized_revenue_source_url_changes_break_comparability(self):
+        follow = self.factory(6, '2020-09-10', data=revenue(yoy=-10))
+        for run, url in ((self.first, 'https://example.org/a'), (follow, 'https://example.org/b')):
+            for row in run.facts['facts']:
+                if row['kind'] == 'financial_metric':
+                    row['source'] = {'source_id': row['source_id'], 'url': url}
+        row = outcome(self.study([self.first, follow]), metric='revenue_yoy_change_pp')
+        self.assertEqual(row['status'], 'not_comparable')
+        self.assertEqual(row['baseline']['source_url'], 'https://example.org/a')
+
+    def test_complete_input_is_read_once_for_multiple_stocks(self):
+        class CountedRows(list):
+            traversals = 0
+            def __iter__(self):
+                self.traversals += 1
+                return super().__iter__()
+        rows = CountedRows(self.next.facts['facts'])
+        self.next.facts['facts'] = rows
+        self.next.facts['scope']['stock_ids'].append('TW:1001')
+        self.study([self.next])
+        self.assertEqual(rows.traversals, 1)
+
     def test_all_complete_numeric_facts_count_towards_budget(self):
         limit=len(self.first.facts['facts'])+len(self.next.facts['facts'])+1
         self.first.facts['facts'].extend([{'kind':'chip_metric','stock_id':SID}]*20)

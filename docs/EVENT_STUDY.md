@@ -88,4 +88,4 @@ uv run --locked python -m local.event_study \
 
 所有版本必須通過稽核、latest指標有效。毀損資料不得被默默排除以美化統計。這些檢查證明檔案內部一致性，不是數位簽章。
 
-驗證紀錄：[原事件後統計](VERIFICATION-2026-11-16-EVENTS.md)、[新版完整事實與 cohort](VERIFICATION-2026-11-17-EVENT-FACTS.md)。
+驗證紀錄：[原事件後統計](VERIFICATION-2026-11-16-EVENTS.md)、[新版完整事實與 cohort](../.scratch/private-research-ready/issues/12-event-fact-contract.md)。

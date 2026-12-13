@@ -35,7 +35,7 @@ def month_end_offset(value, steps):
     return date(year, month + 1, calendar.monthrange(year, month + 1)[1]).isoformat()
 
 
-def saved_facts(bundle, sid):
+def saved_facts(bundle, sid, rows):
     """Prefer the audited complete contract; legacy uses primary-stock nodes.
 
 Audit proves bytes/structure, not market truth. Preserve report and original
@@ -49,7 +49,6 @@ snapshot references, and validate numeric/time contracts before calculation.
     complete = bundle.facts is not None
     if complete and bundle.facts.get("schema_version") != "research-facts-1.0":
         raise ValueError("unsupported research facts schema")
-    rows = bundle.facts["facts"] if complete else bundle.graphs[sid]["nodes"]
     for node in rows:
         if complete and node.get("stock_id") != sid:
             continue
@@ -90,7 +89,7 @@ snapshot references, and validate numeric/time contracts before calculation.
                 "source", "source_available_at", "observed_at", "recorded_at", "recorded_at_status",
                 "normalization_version", "normalization", "raw_value", "raw_unit", "statement_scope", "report_basis")})
         identity = {"fact_id": node["id"]} if complete else {"node_id": node["id"]}
-        source_url = node["source"].get("dataset_url") if complete else node.get("source_url")
+        source_url = (node["source"].get("dataset_url") or node["source"].get("url")) if complete else node.get("source_url")
         items.append({"metric": metric, "period": period, "stock_id": sid,
                       "source_id": node["source_id"], "source_url": source_url,
                       "available_at": available, "captured_at": capture.isoformat(),

@@ -31,6 +31,9 @@ test('analysis version and fact scope visible including old report fallback',()=
   r.inputs=[{run:'1',fact_scope:'unpruned_facts'}];r.excluded_inputs=[{run:'2',fact_scope:'display_graph_only',reason:'different_fact_scope'}];r.excluded_events=[];
   r.cohorts={unpruned_facts:{total_runs:1,included_runs:1,excluded_runs:0},display_graph_only:{total_runs:1,included_runs:0,excluded_runs:1}};
   validate(r);assert.match(scopeLabel(r),/event-study-2.0.*unpruned_facts/);
+  const swapped=structuredClone(r);
+  swapped.counts.runs_after_cutoff=1;swapped.counts.runs_excluded_by_cohort=0;
+  assert.throws(()=>validate(swapped));
   r.fact_scope='display_graph_only';assert.throws(()=>validate(r));
 });
 test('new version cannot omit cohort disclosure or claim mixed denominator',()=>{
