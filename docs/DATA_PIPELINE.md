@@ -95,3 +95,9 @@ uv run --locked python -m local.pipeline validate --output local/private/preview
 ## 不依賴指數名單的現行入口
 
 上方 `--universe` 流程仍保留；現在也可 `local.official_import --symbols <代碼...> --as-of <實際快照日期>`。公司／月營收資料不再強制提供50檔名單。新版 adapter 為每筆財務指標保留 `source_id`，在 metadata 保存來源快照 SHA256／擷取時間；接續 `local.research` 產生私有版本。完整契約、行情驗證與重跑方式見 [PRIVATE_RESEARCH](PRIVATE_RESEARCH.md)。舊 `local.pipeline` 不會自動啟用新的 observation ledger，不要把兩個入口的歷史保證混為一談。
+
+### 公司與月營收的整批收集
+
+使用 `local.collect_official --symbols <股票代碼> ... --output-dir <私有目錄>` 核對各來源全檔、日期分布與指定股票覆蓋。公司出表日、營收資料年月與實際取得日分別保存。只有所有來源完成驗證後才更新 `retrieval_manifest.json`。失敗原因保存在同目錄的 `retrieval-failure-*.json`；可歸屬單一來源時另記 URL、狀態與捕獲內容。部分回應只記已取得片段的雜湊。
+
+從成功批次依序執行 `local.official_import`、`local.research --analysis none`、`local.bundle_audit`。來源實際取得日用於匯入的 `--as-of`。完整收據與正規化產物保存於私有目錄。
