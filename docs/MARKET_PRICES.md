@@ -68,3 +68,26 @@ uv run --locked python -m local.market_prices \
 ## 下一步（不要求先寄信）
 
 完成正式端點小量下載核對、單位與交易範圍核查；再擴充官方財務指標與原始公告抽檢。雙來源歷史名單、對外展示、付費服務或簽約各自評估，不阻塞與名單無關的模組。仍維持手動執行，不啟用排程或發布。
+
+## 行情七欄的獨立抽檢
+
+以同市場、交易日及股票的獨立參考，核對開、高、低、收、成交股數、成交金額與成交筆數。以下使用合成代碼和日期，輸入檔須置於本機私有目錄。
+
+```sh
+uv run --locked python -m local.market_review \
+  --db local/private/prices.db --snapshots local/private/prices \
+  --market twse --symbols 1000 1001 --trade-date 2020-01-02 \
+  --known-at 2020-01-03T00:00:00Z --reference local/private/worksheet/reference.json \
+  --output local/private/review/report.json
+```
+
+參考檔使用 `market-reference-1.0`。每筆 `records` 記錄市場、日期、股號、七欄原值、尺度與交易範圍，並以 `evidence_id` 和 `locator` 指向來源及欄位。每筆 `evidence` 附唯一 `id`、同目錄的原件檔名 `path`、`sha256`、HTTPS `url` 及 `retrieved_at`。使用者須確認兩側資料的上游產製與交易範圍。CLI 會驗證原件雜湊，並辨識重複使用的原件及來源網址。
+
+`market_prices --unit-review <私有檔案>` 接受 `market-unit-review-1.0`，以 `source_id`、原 CSV 的 `raw_sha256`、`trade_date` 和 `symbols` 指定適用範圍。`evidence` 列出 HTTPS 網址、雜湊、取得時間及定位。審閱者須明列 `price_unit`、`price_currency`、`volume_unit`、`turnover_unit`、`turnover_currency`、`trades_unit`、`price_basis`、`trading_scope`。經審閱的版本保留原始精度與未還原價格。在獨立行情庫重建新版即可比對舊觀察。
+
+報告記錄兩側定義、來源與差額。`--absolute-tolerance` 預設為零，對此次七欄共同生效。所有必要欄位相符或落在允許誤差內時退出 0。缺件、自我比對、來源定義不明或有未解差異時，結果為 `needs_review` 並退出 2。
+
+
+若七欄的來源分屬不同表格，可在參考列的 `field_evidence` 逐欄指定 `evidence_id` 與 `locator`。列級定位供其餘欄位共用。僅提供逐欄定位時，缺少定位的欄會列為 `missing_reference`。原件和參考都可用 `field_scopes` 逐欄覆寫該列的 `trading_scope`，例如成交股數的交易範圍可與開收盤價分開。重播依照當時觀察時間驗證幣別與範圍證據的可見性。
+
+幣別識別值取自 ISO 4217 維護機構 SIX 的現行與歷史清單，排除測試及無幣別代碼。每筆實際幣別仍須有當時的來源證據。[現行清單](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml)、[歷史清單](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-three.xml)
