@@ -225,6 +225,13 @@ class EventStudyTests(unittest.TestCase):
         self.assertEqual(row['followup']['value'],-10)
 
 
+    def test_unknown_currency_text_is_not_a_verified_monetary_definition(self):
+        for n in self.first.graphs[SID]['nodes']:
+            if n.get('metric') == 'monthly_revenue': n.update(unit='TWD',currency='unknown')
+        future = bundle(6,'2020-09-10',data=revenue(unit='TWD',currency='unknown'))
+        self.assertEqual(outcome(self.study([self.first,future]),metric='revenue_change_pct')['status'],'not_comparable')
+
+
 class CompleteFactStudyTests(unittest.TestCase):
     def setUp(self):
         from event_fixtures import complete_bundle
@@ -245,6 +252,34 @@ class CompleteFactStudyTests(unittest.TestCase):
                 revised=copy.deepcopy(self.next)
                 next(f for f in revised.facts['facts'] if f['kind']=='market_price')[key]=value
                 self.assertEqual(outcome(self.study([self.first,revised]))['status'],'not_comparable')
+    def test_audited_monetary_comparison_requires_known_scope_and_basis(self):
+        later = self.factory(6, '2020-09-10', data=revenue(unit='TWD', currency='TWD'))
+        for f in self.first.facts['facts']:
+            if f.get('metric') == 'monthly_revenue':
+                f.update(currency='TWD', unit='TWD')
+        row = outcome(self.study([self.first, later]), metric='revenue_change_pct')
+        self.assertEqual(row['status'], 'not_comparable')
+
+    def test_legacy_financial_version_change_cannot_be_compared(self):
+        first = bundle(alerts=True)
+        later = bundle(6, '2020-09-10', data=revenue())
+        for group, version in ((first, 'v1'), (later, 'v2')):
+            for row in group.graphs[SID]['nodes']:
+                if row.get('type') == 'financial_metric':
+                    row['normalization_version'] = version
+        row = outcome(self.study([first, later]), metric='revenue_yoy_change_pp')
+        self.assertEqual(row['status'], 'not_comparable')
+
+    def test_changed_revenue_definition_has_distinct_first_saved_event(self):
+        first, second = payload(), payload()
+        for data, version in ((first, 'v1'), (second, 'v2')):
+            for metric in data['financial_metrics']:
+                metric['normalization_version'] = version
+        runs = [self.factory(1, alerts=True, data=first), self.factory(2, alerts=True, data=second,
+                completed='2020-08-17T21:00:00+08:00')]
+        events = self.study(runs)['categories']['monthly_revenue']['events']
+        self.assertEqual(len([e for e in events if e['rule_id'] == 'revenue_yoy']), 2)
+
     def test_unknown_registration_is_not_fabricated_and_future_availability_fails(self):
         row=outcome(self.study())['baseline']
         self.assertIsNone(row['recorded_at'])

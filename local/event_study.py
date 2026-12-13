@@ -72,10 +72,17 @@ def _definition(report, check):
     sources = sorted({(row.get("source_id") or "", row.get("source_url") or "") for row in check["evidence"]})
     source_basis = sorted({canonical({k:r.get(k) for k in ("market", "price_unit", "price_basis")}).decode()
                            for r in check["evidence"]}) if check["category"] == "price_volume" else []
-    return {"version": report["schema_version"], "rule_id": rule,
+    definition = {"version": report["schema_version"], "rule_id": rule,
             "config": {k: report["config"][k] for k in CONFIG_KEYS[rule]},
             "formula": check["formula"], "threshold": check["threshold"], "unit": check["unit"],
             "sources": [list(pair) for pair in sources], "price_bases": source_basis}
+    if check["category"] == "monthly_revenue":
+        keys = ("normalization_version", "statement_scope", "report_basis", "currency")
+        bases = {canonical({k: row[k] for k in keys if row.get(k) is not None}).decode()
+                 for row in check["evidence"]}
+        if bases != {"{}"}:
+            definition["financial_bases"] = sorted(bases)
+    return definition
 
 
 def summarize(events):

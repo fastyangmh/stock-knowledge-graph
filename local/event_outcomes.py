@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from .alerts import number, text_number
 from .dates import iso_date, timestamp
+from .financial_definitions import financial_definition, invalid_monthly_unit, unverified_definition
 
 METRICS = {
     "close_change_pct": ("收盤價觀察變化", "percent", "quote_observations"),
@@ -66,6 +67,7 @@ snapshot references, and validate numeric/time contracts before calculation.
         elif (kind == "financial_metric" and node.get("stock_id") == sid
               and node.get("metric") in REVENUE_KEYS and node.get("period_type") == "month"):
             metric, period = node["metric"], node["period_end"]
+            node = financial_definition(node)
             month_end_offset(period, 0)
             number(node["value"])
             available = node.get("available_at")
@@ -88,6 +90,8 @@ snapshot references, and validate numeric/time contracts before calculation.
             body.update({key: copy.deepcopy(node.get(key)) for key in (
                 "source", "source_available_at", "observed_at", "recorded_at", "recorded_at_status",
                 "normalization_version", "normalization", "raw_value", "raw_unit", "statement_scope", "report_basis")})
+        elif kind == "financial_metric" and node.get("normalization_version") is not None:
+            body["normalization_version"] = node["normalization_version"]
         identity = {"fact_id": node["id"]} if complete else {"node_id": node["id"]}
         source_url = (node["source"].get("dataset_url") or node["source"].get("url")) if complete else node.get("source_url")
         items.append({"metric": metric, "period": period, "stock_id": sid,
@@ -106,6 +110,8 @@ def basis(fact):
             ("source_id", "source_url", "unit", "currency", "consolidation", "value_basis", "period_type"))
     if "fact_id" in fact:
         keys += ("normalization_version", "statement_scope", "report_basis")
+    elif fact.get("normalization_version") is not None:
+        keys += ("normalization_version",)
     return {key: fact.get(key) for key in keys}
 
 
@@ -211,8 +217,14 @@ def _revenue(event, facts, config, analysis_at):
             result.append(row)
             if base is None:
                 continue
-            if metric == "revenue_change_pct" and (base.get("unit") in (None, "", "source_reported") or not base.get("currency")):
+            if metric == "revenue_change_pct" and (invalid_monthly_unit("monthly_revenue", base.get("unit"))
+                    or unverified_definition(base.get("unit")) or unverified_definition(base.get("currency"))):
                 row.update(status="not_comparable", reason="monetary_scale_or_currency_unconfirmed")
+                continue
+            if metric == "revenue_change_pct" and "fact_id" in base and (
+                    base.get("statement_scope") not in ("consolidated", "separate") or
+                    base.get("report_basis") != "single_period"):
+                row.update(status="not_comparable", reason="monetary_statement_definition_unconfirmed")
                 continue
             if metric == "revenue_yoy_change_pp" and base.get("unit") != "percent":
                 row.update(status="not_comparable", reason="growth_rate_unit_not_percent")
