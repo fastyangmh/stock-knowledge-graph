@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from .collect_official import atomic_bytes
-from .financial_definitions import financial_definition, unverified_definition
+from .financial_definitions import RATE_UNITS, invalid_monthly_unit, financial_definition, unverified_definition
 from .research import guarded
 from .research_history import canonical, strict_json, validate_payload, validate_symbols, MAX_INPUT_BYTES
 
@@ -77,7 +77,9 @@ def review(left, right, symbols, *, absolute_tolerance="0", relative_tolerance="
                 raise ValueError("financial unit must be text or null")
             if unverified_definition(first.get("unit")) or unverified_definition(second.get("unit")):
                 row["status"] = "unit_unverified"
-            elif first.get("unit") not in ("percent", "ratio", "percentage_points") and any(
+            elif any(invalid_monthly_unit(r["metric"], r.get("unit")) for r in (first, second)):
+                row["status"] = "unit_unverified"
+            elif first.get("unit") not in RATE_UNITS and any(
                     unverified_definition(r.get("currency")) for r in (first, second)):
                 row["status"] = "currency_unverified"
             elif first.get("unit") != second.get("unit") or first.get("currency") != second.get("currency"):

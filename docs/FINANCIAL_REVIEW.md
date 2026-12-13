@@ -48,7 +48,7 @@ Exit code：**0** = 指定範圍都相符；**2** = 報告已生成但仍需人�
 `official_import --unit-evidence <private.json>` 可選用 `official-monthly-twd-v1`。
 預設匯入仍保留 `source_reported`；此選項只轉換 manifest 明列的來源、股票及月份。
 每個決策綁定被測 CSV 的 SHA256，並要求可重讀且 SHA256 相符的獨立參考 bytes、
-HTTPS URL 與定位文字。參考是人工核對的主張，雜湊不會自動證明金融正確性。
+HTTPS URL 與定位文字。與被測 CSV 相同的 bytes 會被拒絕。參考是人工核對的主張，雜湊不會自動證明金融正確性。
 
 ```json
 {

@@ -13,14 +13,14 @@ from urllib.parse import urlsplit
 
 from .financial_definitions import financial_definition
 from .research_history import strict_json
-from .safety import private_path
+from .safety import guarded_private_path
 
 VERSION = 'official-monthly-twd-v1'
 MAX_EVIDENCE_BYTES = 32 * 1024 * 1024
 
 
 def apply_unit_evidence(payload, evidence_path):
-    path = private_path(evidence_path)
+    path = guarded_private_path(evidence_path)
     with path.open('rb') as stream:
         body = stream.read(MAX_EVIDENCE_BYTES+1)
     evidence = strict_json(body)
@@ -31,6 +31,7 @@ def apply_unit_evidence(payload, evidence_path):
         raise ValueError('invalid financial unit evidence decisions')
     snapshots = {s['dataset_id']: s['sha256'] for s in payload['metadata']['source_snapshots']}
     rows = {(r['source_id'], r['stock_id'], r['period_end']) for r in payload['financial_metrics']}
+    manifest_sha = hashlib.sha256(body).hexdigest()
     verified, read_bytes = {}, len(body)
     for decision in decisions:
         d = financial_definition(decision)
@@ -49,7 +50,7 @@ def apply_unit_evidence(payload, evidence_path):
             relative = Path(reference['path'])
             if relative.is_absolute() or '..' in relative.parts:
                 raise ValueError('unsafe financial evidence path')
-            target = private_path(path.parent/relative)
+            target = guarded_private_path(path.parent/relative)
             if not target.is_relative_to(path.parent):
                 raise ValueError('unsafe financial evidence path')
             url = urlsplit(reference.get('url',''))
@@ -57,8 +58,13 @@ def apply_unit_evidence(payload, evidence_path):
                 raise ValueError('financial evidence requires HTTPS URL and locator')
             if not re.fullmatch('[0-9a-f]{64}',reference.get('sha256','')):
                 raise ValueError('invalid financial evidence hash')
+            if reference['sha256'] == d['raw_snapshot_sha256']:
+                raise ValueError('financial evidence must be independent of the source CSV')
+            remaining = MAX_EVIDENCE_BYTES - read_bytes
+            if not target.is_file() or target.stat().st_size > remaining:
+                raise ValueError('financial evidence byte budget exceeded or invalid reference file')
             with target.open('rb') as stream:
-                raw = stream.read(MAX_EVIDENCE_BYTES+1)
+                raw = stream.read(remaining+1)
             read_bytes += len(raw)
             if read_bytes > MAX_EVIDENCE_BYTES:
                 raise ValueError('financial evidence byte budget exceeded')
@@ -77,7 +83,7 @@ def apply_unit_evidence(payload, evidence_path):
                    report_basis=d['report_basis'], value_basis=d['report_basis'],
                    normalization={'multiplier':1000 if amount else 1,
                        'raw_snapshot_sha256':d['raw_snapshot_sha256'],
-                       'evidence_manifest_sha256':hashlib.sha256(body).hexdigest(),
+                       'evidence_manifest_sha256':manifest_sha,
                        'references':copy.deepcopy(d['references'])})
         if amount:
             if type(row['value']) is not int:
@@ -86,6 +92,6 @@ def apply_unit_evidence(payload, evidence_path):
             row['unit'] = 'TWD'
     result['metadata'].update(normalization_version=VERSION,
         unit_policy='Only evidence-bound rows converted from TWD thousands; unreviewed rows retain source_reported.',
-        unit_evidence_sha256=hashlib.sha256(body).hexdigest(),
+        unit_evidence_sha256=manifest_sha,
         ledger_policy='separate_ledger_per_normalization_version_no_in_place_migration')
     return result

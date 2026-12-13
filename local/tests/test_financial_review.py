@@ -22,6 +22,11 @@ class FinancialReviewTests(unittest.TestCase):
     def compare(self,a=None,b=None,**kw):
         return review(a or fixture(),b or fixture(),['1000'],**kw)
     def status(self,**kw):return self.compare(**kw)['rows'][0]['status']
+    def test_amount_in_percent_cannot_pass_review(self):
+        sample = fixture(unit='percent')
+        sample['financial_metrics'][0].pop('currency')
+        self.assertTrue(self.compare(sample, sample)['needs_review'])
+
     def test_exact_match_and_deterministic_report(self):
         a=self.compare();self.assertFalse(a['needs_review']);self.assertEqual(a['rows'][0]['difference'],'0');self.assertEqual(a,self.compare())
     def test_input_not_mutated(self):

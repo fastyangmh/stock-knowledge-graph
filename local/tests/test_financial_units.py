@@ -67,6 +67,14 @@ class FinancialUnitsTests(unittest.TestCase):
         self.assertEqual((self.root/'old-runs'/first['run']/'research-facts.json').read_bytes(),before)
         self.assertEqual(next(f for f in audit_bundle(self.root/'old-runs',first['run']).facts['facts'] if f['metric']=='monthly_revenue')['unit'],'source_reported')
 
+    def test_source_file_cannot_be_its_own_independent_evidence(self):
+        decision = self.evidence['decisions'][0]
+        (self.root/'statement.txt').write_bytes(REVENUE)
+        decision['references'][0]['sha256'] = hashlib.sha256(REVENUE).hexdigest()
+        self.proof.write_bytes(canonical(self.evidence))
+        with self.assertRaisesRegex(ValueError, 'independent'):
+            self.normalize()
+
     def test_empty_review_and_tampered_evidence_are_rejected(self):
         # Empty decisions are not a successful unit review.
         original = copy.deepcopy(self.evidence)
