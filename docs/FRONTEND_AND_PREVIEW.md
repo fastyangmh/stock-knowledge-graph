@@ -81,3 +81,14 @@ TMPDIR=/private/tmp python scripts/browser_smoke.py --live-cdn --chromium /path/
 ```
 
 報告分別記錄本機與 Pages 的 HTTP 回應、桌機／手機操作及頁面錯誤。版本不符、資料損壞、延遲及重新載入使用本機合成預覽。完整報告與截圖保存在指定的私有位置。
+
+### 歷史與事件頁真實 HTTP 驗收
+
+使用與圖譜相同的 Playwright 與 Chromium 環境，分別執行兩個入口。兩者都在臨時目錄由合成輸入建立研究資料，再開啟本機 HTTP 服務。歷史頁返回圖譜時需能讀取原 Cytoscape 3.30.4 CDN。
+
+```sh
+TMPDIR=/private/tmp python scripts/history_browser_smoke.py --live-http --chromium /path/to/chromium --report local/private/history-live.json
+TMPDIR=/private/tmp python scripts/event_browser_smoke.py --live-http --chromium /path/to/chromium --report local/private/event-live.json
+```
+
+省略 `--live-http` 可執行既有記憶體驗收。報告記錄瀏覽器、頁面、各情境及頁面錯誤，桌機與手機使用相同的兩個入口。
