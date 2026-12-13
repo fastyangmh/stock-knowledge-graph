@@ -42,6 +42,7 @@ class Bundle:
     size_bytes: int
     anchored: bool
     facts: dict | None = None
+    revision_parent_evidence: str = "not_applicable"
 
     def summary(self):
         return {"run": self.report["run"], "status": "valid",
@@ -50,6 +51,7 @@ class Bundle:
                 "counts": self.report["counts"], "size_bytes": self.size_bytes,
                 "report_sha256": self.report_sha256, "latest_pointer_anchored": self.anchored,
                 "warnings": self.report["quality"]["warnings"],
+                "revision_parent_evidence": self.revision_parent_evidence,
                 "analysis_mode": self.report.get("configuration", {}).get("analysis", {}).get("mode", self.report["analysis"].get("mode", "unknown")),
                 "alerts_enabled": self.alerts is not None,
                 "fact_scope": "unpruned_facts" if self.facts is not None else "display_graph_only",
@@ -81,6 +83,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         if path.is_file():
             relative = path.relative_to(bundle).as_posix()
             _require(relative in expected or relative in ("alerts.json", "research-facts.json") or
+                     re.fullmatch(r"(?:revisions|revision_parents)/[a-f0-9]{64}\.json", relative) or
                      re.fullmatch(r"data/stocks/[A-Za-z0-9_.-]+/graph\.json", relative), "unexpected_bundle_file")
             if relative != "graph.db":
                 _require(path.stat().st_size <= MAX_INPUT_BYTES, "json_size_budget_exceeded")
@@ -171,6 +174,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
     else:
         _require("alerts.json" not in captured and all("research_alerts" not in g for g in graphs.values()), "unlisted_alerts")
     facts = None
+    parent_evidence = "not_applicable"
     if "research_facts" in report:
         index = report["research_facts"]
         _require(isinstance(index, dict), "invalid_facts_index")
@@ -179,11 +183,46 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         _require(type(index.get("size_bytes")) is int and index["size_bytes"] == len(captured["research-facts.json"]), "facts_size_mismatch")
         facts = strict_json(captured["research-facts.json"])
         from .research_facts import validate_facts
-        validate_facts(facts, report)
+        snapshots = report['quality']['snapshots']
+        paths = {s['revision_path'] for s in snapshots if 'revision_path' in s}
+        _require(paths == {p for p in captured if p.startswith('revisions/')}, 'revision_file_set_mismatch')
+        archived = []
+        for snapshot in snapshots:
+            if 'revision_path' in snapshot:
+                path = snapshot['revision_path']
+                sha = snapshot['sha256']
+                _require('revision_payload' not in snapshot and path == f'revisions/{sha}.json'
+                         and digests[path] == sha, 'revision_file_mismatch')
+                snapshot = {**snapshot, 'revision_payload': strict_json(captured[path])}
+            archived.append(dict(snapshot))
+        parent_files = {name for name in captured if name.startswith("revision_parents/")}
+        parent_index = report["quality"].get("revision_parent_evidence")
+        if "revision_parent_evidence" in report["quality"]:
+            notices = {item["sha256"]: item["revision_payload"] for item in archived if "revision_payload" in item}
+            roots = sorted({p["source_revision"]["target_snapshot_sha256"] for p in notices.values()} - notices.keys())
+            _require(parent_index == {"version": 1, "snapshots": roots} and bool(notices), "revision_parent_index_mismatch")
+            _require(parent_files == {"revision_parents/"+sha+".json" for sha in roots}, "revision_parent_file_set_mismatch")
+            for item in archived:
+                sha = item["sha256"]
+                name = "revision_parents/"+sha+".json"
+                if name in parent_files:
+                    _require(digests[name] == sha, "revision_parent_checksum_mismatch")
+                    item["parent_payload"] = strict_json(captured[name])
+            parent_evidence = "verified"
+        else:
+            _require(not parent_files, "unlisted_revision_parent_evidence")
+            if any("revision_payload" in item for item in archived):
+                parent_evidence = "unavailable_legacy"
+        validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
     else:
         _require("research-facts.json" not in captured, "unlisted_facts")
+        _require(not any(p.startswith(("revisions/", "revision_parents/")) for p in captured) and
+                 "revision_parent_evidence" not in report.get("quality", {}) and
+                 not report.get('quality', {}).get('source_revisions') and
+                 not any('revision_payload' in s or 'revision_path' in s
+                         for s in report['quality'].get('snapshots', [])), 'revision_facts_missing')
     return Bundle(report, digests["report.json"], manifest, graphs, data_files,
-                  alerts, read_bytes, expected_report_sha is not None, facts)
+                  alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence)
 
 
 def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):

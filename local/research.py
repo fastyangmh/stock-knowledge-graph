@@ -137,7 +137,7 @@ def _reuse_cache(conn, prior, model_name, revision):
 def run(input_file, symbols, *, history_db, output_root, analysis="none", known_at=None,
         prices_db=None, trade_date=None, price_market="twse", price_snapshots=None, model=DEFAULT_MODEL, revision=None,
         top_k=10, threshold=0.65, max_pairs=2_000_000, lookback_days=None, encoder=None,
-        alerts=False, alerts_config=None, max_information_nodes=100):
+        alerts=False, alerts_config=None, max_information_nodes=100, enable_source_revisions=False):
     """Materialize an isolated research database from as-recorded observations."""
     stock_ids = validate_symbols(symbols)
     if type(max_information_nodes) is not int or not 0 <= max_information_nodes <= 100:
@@ -168,23 +168,30 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         body = source.read(MAX_INPUT_BYTES+1)
     input_payload = strict_json(body)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with exclusive_lock(root):
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with exclusive_lock(root), closing(sqlite3.connect(ledger)) as ledger_conn:
         prior = _read_last(root)
-        ledger.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(ledger)) as history:
-            with history:
-                history.execute("BEGIN IMMEDIATE")
-                snapshot = record_snapshot(history, input_payload)
+        # Closing an uncommitted connection rolls back every staged observation.
+        ledger_conn.execute("BEGIN IMMEDIATE")
+        snapshot = record_snapshot(ledger_conn, input_payload, enable_source_revisions=enable_source_revisions)
         cutoff = timestamp(known_at or utc_now()).isoformat(timespec="microseconds")
-        # Replay deliberately uses registration time as well as source observation.
-        with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro", uri=True)) as history:
-            payload, quality = replay(history, stock_ids, cutoff)
+        payload, quality = replay(ledger_conn, stock_ids, cutoff)
         from .research_facts import build_facts, load_market_history
         market_history = load_market_history(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids),
             trade_date, cutoff, guarded(price_snapshots), HistoryBudget()) if prices_db else []
         prices = [item for item in market_history if item["record"]["trade_date"] == trade_date]
         if prices_db and {"TW:"+item["record"]["symbol"] for item in prices} != stock_ids:
             raise ValueError("market coverage missing at known_at")
+        revision_files = {}
+        for item in quality['snapshots']:
+            if 'revision_payload' in item:
+                path = 'revisions/' + item['sha256'] + '.json'
+                revision_files[path] = item.pop('revision_payload')
+                item['revision_path'] = path
+        parent_hashes = {envelope["source_revision"]["target_snapshot_sha256"] for envelope in revision_files.values()}
+        ordinary_parents = sorted(parent_hashes - {item["sha256"] for item in quality["snapshots"] if "revision_path" in item})
+        if revision_files:
+            quality["revision_parent_evidence"] = {"version": 1, "snapshots": ordinary_parents}
         facts = build_facts(payload, quality, stock_ids, cutoff, market_history,
                             price_market if prices_db else None, trade_date)
         alert_report = None
@@ -274,6 +281,17 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                         for r in alert_report.values() for c in r["categories"][category])
                         for category in ("price_volume", "monthly_revenue")}}
             from .bundle_audit import MAX_INPUT_BYTES as json_budget, audit_bundle
+            if revision_files:
+                (stage/'revisions').mkdir()
+                for path, envelope in revision_files.items():
+                    atomic_bytes(stage/path, canonical(envelope, max_bytes=json_budget))
+            if ordinary_parents:
+                (stage/"revision_parents").mkdir()
+                for digest in ordinary_parents:
+                    row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
+                    if not row:
+                        raise ValueError("unresolved source revision parent")
+                    atomic_bytes(stage/"revision_parents"/(digest+".json"), row[0].encode("utf-8"))
             facts_body = canonical(facts, max_bytes=json_budget)
             atomic_bytes(stage/"research-facts.json", facts_body)
             report["research_facts"] = {"schema_version": facts["schema_version"], "path": "research-facts.json",
@@ -282,6 +300,7 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
             report_body = canonical(report)
             atomic_bytes(stage/"report.json", report_body)
             audit_bundle(Path(temporary), name)
+            ledger_conn.commit()
             stage.rename(final)
             # A pointer failure leaves a complete but unreferenced bundle, never corrupts the old one.
             atomic_bytes(root/"latest.json", canonical({"engine": ENGINE_VERSION, "run": name,
@@ -295,6 +314,7 @@ def main(argv=None):
     p.add_argument("--symbols", required=True, nargs="+")
     p.add_argument("--history-db", type=Path, default=ROOT/"local/private/research-history.db")
     p.add_argument("--output-root", type=Path, default=ROOT/"local/private/research-runs")
+    p.add_argument("--enable-source-revisions", action="store_true", help="Verify and migrate the normalized ledger to accept explicit source notices")
     p.add_argument("--known-at", help="Timezone-aware local knowledge cutoff; default is now")
     p.add_argument("--prices-db", type=Path)
     p.add_argument("--price-snapshots", type=Path, help="Required raw snapshot directory when including market observations")
