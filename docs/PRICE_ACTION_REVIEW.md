@@ -21,10 +21,13 @@ uv run --locked python -m local.research_compare \
 
 `--action-manifest` 可重複提供已保存的資源清單，至多 32 份。省略時仍可查詢兩端。上櫃股票除權除息計算結果表的收據須含資源 ID、官方來源與資源網址、請求和實收時間、成功狀態、位元組數與 SHA256。每份清單上限 1 MiB，同目錄的原始 CSV `11633.response` 上限 2 MiB。程式在較後版本的截止時間核對可見原件，以「前收盤日 < 生效日 ≤ 後收盤日」篩選同股、同市場的正例。可從回傳列號定位證據。[政府資料開放平臺 11633](https://data.gov.tw/dataset/11633)
 
-| 市場與類型 | 覆蓋範圍 |
+| 市場與類型 | 商品、期間與來源 |
 | --- | --- |
-| TPEx 除權息 | 已保存原件中可識別的股票及生效日。僅有日期的列無法證實當日所有個股的狀態。 |
-| TWSE 除權息 | 本入口尚無可用來證實區間完整性的版本化來源。 |
-| TWSE、TPEx 分割、併股、減資 | 報告逐股列為未知，待有適用來源與有效日期後再驗。 |
+| TWSE 除權息 | 上市證券按交易日查詢，股利資料自 2003-05-05 起；除息併退還股款減資、分割減資另查。89748 是預告資料，不足以證實生效。[結果表](https://www.twse.com.tw/zh/announcement/ex-right/twt49u.html)、[開放預告表](https://data.gov.tw/dataset/89748) |
+| TPEx 除權息 | 11633 列出上櫃有價證券次一營業日參考價。歷史查詢自 2008-01-02 起，早期另表。僅有日期的列無法證明個股狀態，興櫃涵蓋另查。[開放資源](https://data.gov.tw/dataset/11633)、[歷史結果表](https://www.tpex.org.tw/zh-tw/announce/market/ex/cal.html) |
+| TWSE 分割、併股 | 上市股票的面額變更表提供恢復買賣日，ETF 分割另表；全期間及換股率需核公告。[面額變更](https://wwwc.twse.com.tw/zh/announcement/change/twtb8u.html) |
+| TPEx 分割、併股 | 上櫃股票面額異動按恢復日與換股率核對，完整區間仍未知。[變更面額參考價](https://www.tpex.org.tw/zh-tw/announce/market/change/reference.html) |
+| TWSE 減資 | 普通股減資恢復買賣表自 2011-01-01 起。退還股款、彌補虧損及併現增的處理各異。[減資恢復表](https://www.twse.com.tw/zh/announcement/reduction/twtauu.html) |
+| TPEx 減資 | 上櫃股票減資恢復表自 2013 年 1 月起，市場生效日須以恢復買賣日核對。[減資參考價](https://www.tpex.org.tw/zh-tw/announce/market/reduction/reference.html) |
 
 兩端沿用研究版本的原始收盤價。工具不推算調整因子或還原價。官網歷史個案依原條款限人工核對；程式讀取的公司行為原件限上述政府開放資源。[TWSE 網站使用條款](https://www.twse.com.tw/zh/terms/use.html)、[TPEx 網站使用條款](https://www.tpex.org.tw/zh-tw/gtsm_disclaimer.html)

@@ -14,7 +14,7 @@ from pathlib import Path
 from .alerts import RULES
 from .bundle_audit import Bundle, audit_bundle, _require
 from .dates import timestamp
-from .market_units import DEFINITION_KEYS, field_scopes
+from .market_units import field_scopes
 from .research_history import canonical
 
 VERSION = "research-comparison-1.0"
@@ -57,12 +57,15 @@ def _rule_diff(rule, before_report, before, after_report, after):
         result.update(transition="definition_changed", reason="evidence_source_changed")
         return result
     if RULES[rule][0] == "price_volume" and before["status"] in EVALUATED and after["status"] in EVALUATED:
+        field = "close" if rule == "price_change" else "volume_shares"
+        units = ("price_unit", "price_currency", "price_basis") if field == "close" else ("volume_unit",)
+        required = ("market", "price_unit", "price_basis") if field == "close" else ("market",)
         def identities(check):
-            return {(row.get("market"), *(row.get(k) for k in DEFINITION_KEYS),
-                     tuple(sorted(field_scopes(row).items()))) for row in check["evidence"]}
+            return {(row.get("market"), row.get("normalization_version"), *(row.get(k) for k in units),
+                     field_scopes(row).get(field, row.get("trading_scope"))) for row in check["evidence"]}
         a_id, b_id = identities(before), identities(after)
         if not a_id or not b_id or any(
-                any(row.get(k) is None for k in ("market", "price_unit", "price_basis"))
+                any(row.get(k) is None for k in required)
                 for check in (before, after) for row in check["evidence"]):
             result.update(transition="definition_unknown", reason="legacy_price_basis_not_recorded")
             return result

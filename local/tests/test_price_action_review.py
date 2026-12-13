@@ -233,3 +233,16 @@ class PriceActionReviewTests(unittest.TestCase):
         change = next(row for row in result["stocks"][0]["categories"]["price_volume"]
                       if row["rule_id"] == "price_change")
         self.assertEqual(change["transition"], "definition_changed")
+
+    def test_alert_comparison_uses_only_the_effective_scope_of_its_metric(self):
+        from local.bundle_audit import audit_bundle
+        from local.research_compare import compare
+        from test_market_unit_review import definition
+
+        first = self.bundle("2019-12-30", "20", review=definition(), prior_day="2019-12-28")
+        second = self.bundle("2019-12-31", "22", prior_day="2019-12-30",
+                             review={**definition(), "field_scopes":{
+                                 "close":"regular_only", "volume_shares":"regular_oddlot_afterhours"}})
+        result = compare(audit_bundle(self.root/"runs", first), audit_bundle(self.root/"runs", second))
+        rules = {row["rule_id"]:row for row in result["stocks"][0]["categories"]["price_volume"]}
+        self.assertTrue(rules["price_change"]["comparable"])
