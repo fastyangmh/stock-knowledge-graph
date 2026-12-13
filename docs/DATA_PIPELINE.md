@@ -109,3 +109,7 @@ uv run --locked python -m local.pipeline validate --output local/private/preview
 `local.research` 以 `--prices-db`、`--price-snapshots` 與 `--trade-date` 核對原件並附上行情；最後對新研究版本執行 `local.bundle_audit`。
 
 上櫃單市場驗收使用經核准的私有 registry，以 `local.collect_official --registry` 及 `local.official_import --registry` 取得對應公司的財務輸入；兩處傳入同一份 registry 和股票代碼。再用 `local.market_prices --market tpex` 取得固定日行情。執行 `local.research --price-market tpex`，並指定同一份 `--prices-db`、`--price-snapshots` 與原件日期 `--trade-date`，最後對該研究庫執行 `local.bundle_audit`。所選股票與市場須與財務輸入一致。[M1-07 驗收](../.scratch/private-research-ready/issues/07-tpex-market-source.md)
+
+## 月營收單位轉換
+
+`local.official_import --unit-evidence` 依來源、股票、月份及原件 SHA256 套用已核對的 TWD 仟元單位，保留原始數值與期間。範圍外的資料保留原單位。參考文件與獨立 ledger 的使用方式見[財務抽檢](FINANCIAL_REVIEW.md)。
