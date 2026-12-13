@@ -110,6 +110,8 @@ async def history_checks(browser, root, report, screenshot):
             for width in (1280, 390):
                 await page.set_viewport_size({'width': width, 'height': 900})
                 await comparison(page, a, b)
+                for category in ('price_volume', 'monthly_revenue'):
+                    assert await page.locator(f'[data-comparison-category="{category}"]').is_visible()
                 assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 await page.locator(f'[data-run="{b["run"]}"] a').click()
                 await loaded(page, '1000')
@@ -225,6 +227,29 @@ async def event_ready(page):
     await native(page)
 
 
+async def verify_visible_groups(page, categories):
+    labels = {'observed': '已觀察', 'pending': '月份尚未結束',
+              'insufficient_data': '資料不足', 'not_comparable': '不可比較'}
+    for category, group in categories.items():
+        section = page.locator(f'[data-event-category="{category}"]')
+        assert await section.locator('h2').is_visible()
+        more = section.get_by_role('button', name='顯示下一批分組')
+        while await more.is_visible():
+            await more.click()
+        cards = section.locator('[data-study-group]')
+        assert await cards.count() == len(group['summaries'])
+        for summary in group['summaries']:
+            card = section.locator(f'[data-study-group="{summary["group_id"]}"]')
+            rows = await card.locator(':scope > p:visible').all_inner_texts()
+            counts = summary['status_counts']
+            expected_counts = ' · '.join(f'{label} {counts[state]}' for state, label in labels.items())
+            stats = summary['statistics']
+            expected_stats = (f'平均 {stats["mean"]} · 中位數 {stats["median"]} · 最小 {stats["min"]} · 最大 {stats["max"]}'
+                              if stats else '無可計算樣本；不顯示零平均。')
+            assert rows == [f'事件分母 {summary["n_total"]}｜可計算 {summary["n_observed"]}｜尚無可比結果 {summary["n_unavailable"]}',
+                            expected_counts, expected_stats], (category, summary['group_id'], rows)
+
+
 async def event_checks(browser, root, report, screenshot):
     from test_event_integration import research_run
     from event_fixtures import revenue
@@ -251,6 +276,7 @@ async def event_checks(browser, root, report, screenshot):
             assert '10.000000' in content
             for width in (1280, 390):
                 await page.set_viewport_size({'width': width, 'height': 900})
+                await verify_visible_groups(page, result['categories'])
                 section = page.locator('[data-event-category="monthly_revenue"]')
                 for index in (1, 0, 1):
                     await section.locator('select').select_option(index=index)
