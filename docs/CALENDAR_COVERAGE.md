@@ -97,7 +97,7 @@ uv run --locked python -m local.calendar_coverage \
 
 | `kind` | 額外欄位與判讀 |
 | --- | --- |
-| `suspended`、`no_trade` | `stock_id` 如 `TW:1000`；`source_url` 指向對應交易所官方 HTTPS 來源。需有明示個股停牌或當日無成交的證據。僅存零量或缺收盤價者保留原值與未知狀態。有正成交量或成交筆數時遇到相反公告會列 `conflict`，兩份證據均保留。 |
+| `suspended`、`no_trade` | `stock_id` 如 `TW:1000`；`source_url` 指向對應交易所官方 HTTPS 來源。需有明示個股停牌或當日無成交的證據。僅存零量或缺收盤價者保留原值與未知狀態。有正成交量、成交金額或成交筆數時遇到相反公告會列 `conflict`，兩份證據均保留。 |
 | `fetch_failed` | `run_id` 與 `failure` 定位對應市場、行情來源與交易日的失敗執行紀錄。 |
 | `due` | `due_at` 為該行情文件有依據的應到時點，必須帶時區。無法證實時點時可省略這筆證據。多份紀錄的時點相異會列 `due_conflict`。 |
 | `missing_file` | 提供 `quote_file`、`expected_files`、`missing_files` 及帶時區的 `checked_at`。必須在預期及缺件清單均找到指定行情檔，且清點已達可判定的應到時點，才列缺檔。 |
@@ -107,3 +107,5 @@ uv run --locked python -m local.calendar_coverage \
 `diagnosis_counts` 按股分別統計各狀態。`gap.unresolved` 是範圍內已開市、缺觀察且原因待查的日數。`pending` 是已知應到時點尚未到；應到時間不明時 `timing=due_unknown`。取得狀態按每一種成立原因各計一天，同日有兩種原因會計入兩類。
 
 `late_first_bundle` 表示該日行情首次出現在所提供且已稽核的研究版本時已過應到時點；依據是 `observation.captured_at` 與 `timing_evidence_ids`。行情來源的 `observed_at` 與供應端實際晚發是不同判斷。原始本地登錄時間未知時，`recorded_at` 保持 null。
+
+若同日同來源已有其他股票的行情，批次擷取失敗或缺檔紀錄仍會列在 acquisition。缺列股票沒有個股證據時，缺口保留 unresolved，並附上該日已保存行情的引用。

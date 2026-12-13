@@ -46,6 +46,32 @@ class GapEvidenceTests(CalendarCoverageFixture, unittest.TestCase):
         self.assertEqual(halted['diagnosis']['stock_evidence_ids'], ['halt'])
         self.assertEqual(report['diagnosis_counts']['TW:1001']['gap']['explained'], 1)
 
+    def test_failed_attempt_does_not_explain_missing_stock_if_peer_quote_was_saved(self):
+        ingest(csv_data(self.start), 'twse', ['1000'], self.start, db=self.root/'prices.db',
+               output=self.root/'raw', observed_at=self.start+'T18:00:00+08:00',
+               acquisition='local_file_unverified')
+        self.save_run('2019-01-09')
+        self.evidence('first-attempt', 'fetch_failed', run_id='batch-1', failure='synthetic error')
+        report = self.report()
+        diagnosis = report['days'][0]['stocks']['TW:1001']['diagnosis']
+        self.assertEqual(diagnosis['acquisition'], {'fetch_failed': ['first-attempt']})
+        self.assertEqual(diagnosis['gap'], 'unresolved')
+        self.assertEqual(report['diagnosis_counts']['TW:1001']['gap']['unresolved'], 1)
+
+    def test_positive_saved_turnover_conflicts_with_no_trade_notice(self):
+        header, row = csv_data(self.start).decode().splitlines()
+        columns = row.split(',')
+        columns[3:] = ['--', '--', '--', '--', '0', '123', '0']
+        body = (header+'\r\n'+','.join(columns)+'\r\n').encode()
+        ingest(body, 'twse', ['1000'], self.start, db=self.root/'prices.db', output=self.root/'raw',
+               observed_at=self.start+'T18:00:00+08:00', acquisition='local_file_unverified')
+        self.save_run('2019-01-09')
+        self.evidence('notice', 'no_trade', stock_id='TW:1000',
+                      source_url='https://www.twse.com.tw/synthetic/notice')
+        stock = self.report()['days'][0]['stocks']['TW:1000']
+        self.assertEqual(stock['observation']['turnover_raw'], '123')
+        self.assertEqual(stock['diagnosis']['stock_state'], 'conflict')
+
     def test_no_trade_missing_close_and_absent_row_keep_separate_denominators(self):
         self.evidence('no-trades', 'no_trade', stock_id='TW:1001',
                       source_url='https://www.twse.com.tw/synthetic/status')

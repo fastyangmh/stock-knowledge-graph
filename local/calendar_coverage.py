@@ -191,7 +191,7 @@ def build(root, calendar, market, symbols, start, end, as_of, *, gap_evidence=No
         for sid in sorted(stock_ids):
             limitation = outside[sid] if key > covered_until.get(sid, '') else None
             result = stock_day(row['market_status'], observations.get((sid, key)), limitation)
-            result['diagnosis'] = diagnose(row['market_status'], result, gap_index, key, sid, cutoff)
+            result['diagnosis'] = diagnose(row['market_status'], result, gap_index, key, sid, cutoff, market_witnesses.get(key))
             if result['diagnosis']['gap'] == 'explained':
                 result['reason'] = 'documented_gap'
             elif result['diagnosis']['gap'] == 'pending' and result['status'] == 'missing_observation':

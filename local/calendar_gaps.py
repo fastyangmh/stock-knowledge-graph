@@ -1,5 +1,6 @@
 """Explain a missing audited quote using archived stock and collection records."""
 from collections import Counter, defaultdict
+from decimal import Decimal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -66,7 +67,7 @@ def load_gaps(path, cutoff, budget, market, start, end, stock_ids):
     return selected, index, budget
 
 
-def diagnose(market_status, row, index, day, sid, cutoff):
+def diagnose(market_status, row, index, day, sid, cutoff, saved_market_observation=None):
     diagnosis = {'stock_state': 'unknown', 'stock_evidence_ids': [], 'acquisition': {},
                  'timing': 'not_applicable', 'timing_evidence_ids': [], 'gap': 'not_applicable'}
     beyond_trade_date = row['reason'] == 'after_market_trade_date'
@@ -96,7 +97,8 @@ def diagnose(market_status, row, index, day, sid, cutoff):
     if entries:
         states = {e['kind'] for e in entries}
         observation = row['observation']
-        contradicted = observation and (observation['trades'] > 0 or observation['volume_shares'] > 0)
+        contradicted = observation and (observation['trades'] > 0 or observation['volume_shares'] > 0
+                                        or Decimal(observation['turnover_raw'] or '0') > 0)
         if contradicted:
             state = 'conflict'
         else:
@@ -109,9 +111,11 @@ def diagnose(market_status, row, index, day, sid, cutoff):
             acquisition[kind].append(entry['id'])
     diagnosis['acquisition'] = {kind: sorted(ids) for kind, ids in acquisition.items()}
     if row['status'] == 'missing_observation':
+        if acquisition and saved_market_observation:
+            diagnosis['saved_market_observation'] = saved_market_observation
         if timing == 'pending':
             diagnosis['gap'] = 'pending'
-        elif acquisition or diagnosis['stock_state'] in ('suspended', 'no_trade'):
+        elif (acquisition and not saved_market_observation) or diagnosis['stock_state'] in ('suspended', 'no_trade'):
             diagnosis['gap'] = 'explained'
         else:
             diagnosis['gap'] = 'unresolved'
