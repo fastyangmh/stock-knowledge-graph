@@ -35,8 +35,9 @@ class TPExResearchTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.sources = [s for s in json.loads((ROOT/'local/official_datasets.json').read_text())
-                        if s['dataset_id'].startswith('tpex_')]
+        registry = json.loads((ROOT/'local/official_datasets.json').read_text())
+        by_id = {source['dataset_id']: source for source in registry}
+        self.sources = [by_id['tpex_companies'], by_id['tpex_monthly_revenue']]
         for source in self.sources:
             source['enabled'] = True
         self.registry = self.root/'registry.json'
