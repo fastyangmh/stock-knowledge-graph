@@ -17,7 +17,7 @@ from test_alert_integration import csv_data
 from test_alerts import payload
 
 
-class CalendarCoverageTests(unittest.TestCase):
+class CalendarCoverageFixture:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -73,6 +73,8 @@ class CalendarCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(self.output.read_bytes())
 
+
+class CalendarCoverageTests(CalendarCoverageFixture, unittest.TestCase):
     def test_conflicting_first_captures_rejected_in_either_run_name_order(self):
         self.entry('open', days={self.end: 'open'})
         for order in [('100', '110'), ('110', '100')]:
