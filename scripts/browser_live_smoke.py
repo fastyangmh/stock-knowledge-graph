@@ -16,11 +16,11 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 from local.core import ROOT
 from local.preview import server_from_files, snapshot
+from local.safety import private_path
 
 CDN = 'https://unpkg.com/cytoscape@3.30.4/dist/cytoscape.min.js'
 CDN_SHA256 = '1bb5340e549511e111b31e5684872c949ad33d40ea5dba0ad8e7d90c62c7b3b9'
@@ -39,6 +39,7 @@ class FaultFiles(dict):
         self.overrides = {}
         self.delay_path = None
         self.started = threading.Event()
+        self.release = threading.Event()
         self.finished = threading.Event()
         self.requests = []
 
@@ -47,7 +48,8 @@ class FaultFiles(dict):
         self.requests.append(path)
         if path == self.delay_path:
             self.started.set()
-            time.sleep(.6)
+            if not self.release.wait(15):
+                raise TimeoutError("new selection did not release the pending response")
             self.finished.set()
         return entry
 
@@ -163,13 +165,24 @@ async def private_checks(browser, root, report, screenshot):
         report['checks'].append('independent alert cards, relation filter and fit')
         await page.fill('#search', '')
         path = '/data/stocks/1000/graph.json'
+        settled = asyncio.get_running_loop().create_future()
+
+        def old_request_done(request):
+            if request.url == origin + path and not settled.done():
+                settled.set_result(None)
+
+        page.on('requestfailed', old_request_done)
+        page.on('requestfinished', old_request_done)
         files.delay_path = path
         await page.select_option('#stock', path.lstrip('/'))
         assert await asyncio.to_thread(files.started.wait, 5)
         await page.select_option('#stock', 'data/stocks/1001/graph.json')
         await loaded(page, '1001')
+        assert not files.finished.is_set()
+        files.release.set()
         assert await asyncio.to_thread(files.finished.wait, 5)
-        await page.wait_for_timeout(100)
+        await asyncio.wait_for(settled, timeout=5)
+        await page.evaluate('() => new Promise(requestAnimationFrame)')
         assert '1001' in await page.locator('#status').inner_text()
         files.delay_path = None
         report['checks'].append('delayed HTTP response cannot replace newest selection')
@@ -214,10 +227,10 @@ async def private_checks(browser, root, report, screenshot):
         report['checks'].append('private DB, raw and repository paths denied')
         await evidence.finish()
         assert not report['page_errors']
-        report['passed'] = True
     finally:
         await evidence.finish()
         await context.close()
+        files.release.set()
         await asyncio.to_thread(server.shutdown)
         server.server_close()
         thread.join(timeout=2)
@@ -245,7 +258,6 @@ async def pages_checks(browser, report, screenshot):
         await evidence.finish()
         assert not report['page_errors']
         report['checks'].append('HTTPS demo canvas, original CDN, search/empty recovery and 390px viewport')
-        report['passed'] = True
     finally:
         await evidence.finish()
         await context.close()
@@ -253,6 +265,8 @@ async def pages_checks(browser, report, screenshot):
 
 async def run_live(args):
     from playwright.async_api import async_playwright
+    if not __debug__:
+        raise SystemExit('browser acceptance assertions must be enabled')
     args.report.parent.mkdir(parents=True, exist_ok=True)
     report = {'mode': 'live-cdn', 'started_at': datetime.now(timezone.utc).isoformat(),
               'python': sys.version, 'platform': platform.platform(), 'command': sys.argv,
@@ -270,11 +284,13 @@ async def run_live(args):
             try:
                 with tempfile.TemporaryDirectory(prefix='graph-live-') as directory:
                     try:
-                        await private_checks(browser, Path(directory), report['private_preview'], args.report.with_suffix('.private.png'))
+                        await private_checks(browser, Path(directory), report['private_preview'], private_path(args.report.with_suffix('.private.png')))
+                        report['private_preview']['passed'] = True
                     except Exception as error:
                         report['private_preview']['error'] = f'{type(error).__name__}: {error}'
                 try:
-                    await pages_checks(browser, report['pages_demo'], args.report.with_suffix('.pages.png'))
+                    await pages_checks(browser, report['pages_demo'], private_path(args.report.with_suffix('.pages.png')))
+                    report['pages_demo']['passed'] = True
                 except Exception as error:
                     report['pages_demo']['error'] = f'{type(error).__name__}: {error}'
             finally:
