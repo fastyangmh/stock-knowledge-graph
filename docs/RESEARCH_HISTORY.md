@@ -70,3 +70,5 @@ uv run --locked python -m local.research_compare \
 ```
 
 只讀取已驗證版本，輸出JSON到stdout；不覆寫來源。較早版本的known_at晚於較後版本時拒絕；同一截止時間可比較不同版本設定。同版自比不會捏造新事件。若需要保存輸出，請自行導向 `local/private/`，勿提交私有資料到公開Issue。
+
+比較兩個已保存版本時，可加 `--price-review` 逐股查核收盤價與已知的區間公司行為。原件格式及覆蓋限制見[未還原價格與公司行為](PRICE_ACTION_REVIEW.md)。
