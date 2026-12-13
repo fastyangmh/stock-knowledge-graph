@@ -71,3 +71,13 @@ uv run --locked python scripts/browser_smoke.py \
 需要先在執行環境具備 Playwright。受限環境可選 `--in-memory` 跑 about:blank DOM 與合成 fetch；它不測試真實 HTTP 導航，並因安全 context 限制略去 fixture 的可選 checksum。SHA256 分支由 Node 真實 WebCrypto 測試，HTTP 行為由 Python loopback 測試。不可把不同測試的通過合稱為已完成生產部署驗收。
 
 完整實測範圍見 [本次驗證紀錄](VERIFICATION-2026-11-16-FRONTEND.md)。
+
+### 圖譜真實瀏覽器驗收
+
+在已安裝 Playwright 的 Python 環境執行以下指令，並將 `--chromium` 設為已安裝的瀏覽器。這個模式從私有預覽載入合成圖譜，也會以唯讀方式開啟既有 Pages 示範。兩者皆驗證原 Cytoscape 3.30.4 CDN 的版本與 SHA256。
+
+```sh
+TMPDIR=/private/tmp python scripts/browser_smoke.py --live-cdn --chromium /path/to/chromium --report local/private/graph-live.json
+```
+
+報告分別記錄本機與 Pages 的 HTTP 回應、桌機／手機操作及頁面錯誤。版本不符、資料損壞、延遲及重新載入使用本機合成預覽。完整報告與截圖保存在指定的私有位置。
