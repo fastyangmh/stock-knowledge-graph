@@ -16,7 +16,7 @@
 | ID | 項目 | 狀態 | 主要相依／負責角色 |
 | --- | --- | --- | --- |
 | P0-01 | Python 3.11鎖定環境與真實模型重現 | 待驗收 | 開發者；可用套件／模型網路或已校驗快取 |
-| P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜完成；歷史與事件頁待驗 | 開發／前端；P0-01可平行 |
+| P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜、歷史與事件頁本輪已驗 | 開發／前端；P0-01可平行 |
 | P0-03 | SQLite、原始快照與NAS復原演練 | 待驗收 | 維運；既有backup工具 |
 | P1-01 | 官方端點全檔下載與欄位契約 | 待驗收／可能需修復 | 資料工程；不依賴指數名單 |
 | P1-02 | 單位、來源與原始財報抽檢 | 待驗收 | P1-01；資料工程＋領域核對 |
@@ -49,7 +49,7 @@
 
 ### P0-02｜真實前端與CDN驗收
 
-[M1-03 圖譜](../.scratch/private-research-ready/issues/03-graph-browser.md) 的 HTTP、原 CDN、桌機／手機及唯讀 Pages 已驗收。歷史與事件頁另驗。
+[M1-03 圖譜](../.scratch/private-research-ready/issues/03-graph-browser.md) 的 HTTP、原 CDN、桌機／手機及唯讀 Pages 已驗收。[M1-04 歷史與事件頁](../.scratch/private-research-ready/issues/04-history-event-browser.md) 的桌機與手機 HTTP 驗收已通過。
 
 **工作：** 使用網站固定的Cytoscape 3.30.4與真實HTTP／HTTPS回應，測圖譜、歷史、事件統計、手機介面、失敗恢復和WebCrypto雜湊。保留現有記憶體fixture作單元測試，但不能替代此項。
 
