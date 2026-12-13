@@ -63,7 +63,7 @@
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
 
-[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。兩市行情依各自子票驗收。
+[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；上櫃來源另驗。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 

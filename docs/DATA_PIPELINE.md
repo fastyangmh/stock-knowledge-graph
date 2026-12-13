@@ -101,3 +101,9 @@ uv run --locked python -m local.pipeline validate --output local/private/preview
 使用 `local.collect_official --symbols <股票代碼> ... --output-dir <私有目錄>` 核對各來源全檔、日期分布與指定股票覆蓋。公司出表日、營收資料年月與實際取得日分別保存。只有所有來源完成驗證後才更新 `retrieval_manifest.json`。失敗原因保存在同目錄的 `retrieval-failure-*.json`；可歸屬單一來源時另記 URL、狀態與捕獲內容。部分回應只記已取得片段的雜湊。
 
 從成功批次依序執行 `local.official_import`、`local.research --analysis none`、`local.bundle_audit`。來源實際取得日用於匯入的 `--as-of`。完整收據與正規化產物保存於私有目錄。
+
+### 行情全檔與失敗收據
+
+執行 `local.market_prices --market twse --symbols <股票代碼> ... --expected-date <交易日> --db <私有資料庫> --output <私有快照目錄>`。預期日期用於核對來源的全檔交易日。各次成功觀察另存以內容雜湊定名的收據，最新報告的 `receipt_path` 可定位該次版本。先前格式的最新報告仍然可讀。成功報告含全檔輪廓、所選股票的驗證結果及 HTTPS 回應資訊。使用 `--input` 重讀已保存檔案時會記錄為本機取得。錯誤收據另存於快照目錄。
+
+`local.research` 以 `--prices-db`、`--price-snapshots` 與 `--trade-date` 核對原件並附上行情；最後對新研究版本執行 `local.bundle_audit`。
