@@ -245,3 +245,12 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(failure['content_type'], 'text/plain')
         self.assertTrue(failure['body_truncated'])
         self.assertIsNone(failure['sha256'])
+
+    def test_missing_selected_value_preserves_single_revenue_source(self):
+        incomplete = REVENUE.replace(b',2000\n', b',--\n')
+        with self.assertRaisesRegex(ValueError, 'Revenue coverage incomplete'):
+            self.collect((COMPANY, incomplete), extra=('--symbols', '2330', '2454'))
+        folder = self.root/'snapshots'
+        failure = json.loads(next(folder.glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertEqual(failure['dataset_id'], self.sources[1]['dataset_id'])
+        self.assertEqual((folder/failure['path']).read_bytes(), incomplete)

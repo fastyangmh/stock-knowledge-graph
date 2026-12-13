@@ -206,18 +206,23 @@ def normalize_records(datasets, universe, *, as_of):
                 "published_at":observed.isoformat(),"available_at":observed.isoformat(),
                 "availability_basis":"observed_at_retrieval_not_original_publication",
                 "source_report_date":reported.isoformat(),"period_end":period,"unit":"source_reported",**provenance}
+    sources_by_kind = {}
     for source, rows, retrieved_at in datasets:
+        sources_by_kind.setdefault(source["kind"], []).append(source["dataset_id"])
         try:
             normalize_source(source, rows, retrieved_at)
         except ValueError as exc:
             exc.dataset_id = source["dataset_id"]
             raise
-    missing = selected-company_ids
-    if missing:
-        raise ValueError("Company coverage incomplete: "+", ".join(sorted(missing)))
-    missing = selected-revenue_ids
-    if missing:
-        raise ValueError("Revenue coverage incomplete: "+", ".join(sorted(missing)))
+    for kind, label, covered in (("companies", "Company", company_ids),
+                                 ("monthly_revenue", "Revenue", revenue_ids)):
+        missing = selected - covered
+        if missing:
+            error = ValueError(f"{label} coverage incomplete: " + ", ".join(sorted(missing)))
+            providers = sources_by_kind.get(kind, [])
+            if len(providers) == 1:
+                error.dataset_id = providers[0]
+            raise error
     return {"stocks":[stocks[k] for k in sorted(stocks)],"sources":[sources[k] for k in sorted(sources)],
             "documents":[documents[k] for k in sorted(documents)],"financial_metrics":[metrics[k] for k in sorted(metrics)],
             "chip_metrics":[],"metadata":{"adapter_version":"official-csv-v1","universe_as_of":as_of,
