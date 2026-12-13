@@ -41,6 +41,8 @@
 
 ### P0-01｜目標環境、依賴與真實模型
 
+[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。固定模型快取與 Linux／NAS 移轉另驗。
+
 **工作：** 在乾淨Linux／Python 3.11環境執行 `uv sync --locked --extra dev` 及 `local.check --frontend`。核對pyproject裡兩處dev依賴定義；有必要才合併、重建lock並記錄相容性。以固定模型revision測第一次編碼、全快取、單文件修改與股票映射修改。
 
 **完成條件：** 留存Commit、Python／uv／Node版本、模型名稱與revision、所有exit code；全快取不載入模型、不掃配對，單文件改動只重編該篇，映射改動重建關係而不重編文本。使用真實模型與測試encoder的結果分別列出；缺網路不能把未執行標成通過。前端套件／模型需外部下載時遵守環境政策。
