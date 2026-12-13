@@ -10,14 +10,12 @@ from decimal import Decimal, InvalidOperation, localcontext
 import hashlib
 import json
 from pathlib import Path
-import re
-from urllib.parse import urlsplit
 
 from .collect_official import atomic_bytes
-from .dates import iso_date, timestamp
-from .market_graph import read_prices
+from .dates import iso_date
+from .market_graph import HistoryBudget, read_prices
 from .market_prices import _symbols, MAX_BYTES
-from .market_units import DEFINITION_KEYS, VALUE_KEYS, UNKNOWN
+from .market_units import DEFINITION_KEYS, VALUE_KEYS, UNKNOWN, evidence_time, field_scopes, source_endpoint
 from .research import guarded
 from .research_history import canonical, strict_json, MAX_INPUT_BYTES
 
@@ -32,6 +30,35 @@ def _decimal(value):
     if not result.is_finite() or result < 0 or abs(result.as_tuple().exponent) > 64:
         raise ValueError('invalid market reference decimal')
     return result
+
+
+def _locations(record, evidence):
+    specific = record.get("field_evidence", {})
+    if not isinstance(specific, dict) or not specific.keys() <= set(VALUE_KEYS):
+        raise ValueError("invalid reference field evidence")
+    default = record if "evidence_id" in record or "locator" in record else None
+    if not specific and default is None:
+        raise ValueError("market reference needs evidence and row/column locator")
+    locations = {}
+    for field in VALUE_KEYS:
+        link = specific.get(field, default)
+        if link is None:
+            continue
+        if not isinstance(link, dict) or not isinstance(link.get("locator"), str) or not 1 <= len(link["locator"].strip()) <= 2000:
+            raise ValueError("market reference needs row/column locator")
+        doc = evidence.get(link.get("evidence_id"))
+        if doc is None:
+            raise ValueError("unknown market reference evidence")
+        locations[field] = (doc, link["locator"])
+    return locations
+
+
+def _definition(record, field):
+    if record is None:
+        return None
+    values = {key: record.get(key) for key in DEFINITION_KEYS}
+    values["trading_scope"] = record.get("field_scopes", {}).get(field, values["trading_scope"])
+    return values
 
 
 def review(observations, reference, symbols, trade_date, market, *, absolute_tolerance='0'):
@@ -54,12 +81,7 @@ def review(observations, reference, symbols, trade_date, market, *, absolute_tol
     for item in evidence:
         if not isinstance(item, dict) or not isinstance(item.get('id'), str) or item['id'] in evidence_index:
             raise ValueError('invalid or duplicate market evidence identity')
-        url = urlsplit(item.get('url', ''))
-        if url.scheme != 'https' or not url.netloc or url.username or url.password:
-            raise ValueError('market reference needs HTTPS source URL')
-        if not re.fullmatch('[0-9a-f]{64}', str(item.get('sha256',''))):
-            raise ValueError('invalid market reference evidence hash')
-        timestamp(item.get('retrieved_at'))
+        evidence_time(item)
         evidence_index[item['id']] = item
     indexed = {}
     for record in references:
@@ -68,9 +90,8 @@ def review(observations, reference, symbols, trade_date, market, *, absolute_tol
         key = (record.get('symbol'), record.get('trade_date'), record.get('market'))
         if key in indexed:
             raise ValueError('ambiguous duplicate market reference')
-        if record.get('evidence_id') not in evidence_index or not isinstance(record.get('locator'), str) or not record['locator']:
-            raise ValueError('market reference needs evidence and row/column locator')
-        indexed[key] = record
+        field_scopes(record)
+        indexed[key] = record, _locations(record, evidence_index)
     actual = {}
     for item in observations:
         record = item['record']
@@ -80,28 +101,31 @@ def review(observations, reference, symbols, trade_date, market, *, absolute_tol
     rows=[]
     for symbol in sorted(selected):
         item=actual.get(symbol); left=item['record'] if item else None
-        right=indexed.get((symbol,trade_date,market))
+        right, locations = indexed.get((symbol,trade_date,market), (None, {}))
+        source = item.get("source", {}) if item else {}
+        input_urls = {source_endpoint(source[k]) for k in ("dataset_url", "resource_url") if source.get(k)}
+        if left is not None:
+            field_scopes(left)
         for field in VALUE_KEYS:
+            doc, locator = locations.get(field, (None, None))
             row={'symbol':symbol,'trade_date':trade_date,'market':market,'field':field,
                  'status':'missing_input' if left is None else 'missing_reference',
                  'difference':None,'allowed_difference':str(tolerance),
                  'input':left.get(field) if left else None,'reference':right.get(field) if right else None,
                  'input_raw_sha256':item.get('raw_sha256') if item else None,
-                 'reference_evidence':evidence_index[right['evidence_id']] if right else None,
-                 'reference_locator':right['locator'] if right else None,
-                 'input_definition':{k:left.get(k) for k in DEFINITION_KEYS} if left else None,
-                 'reference_definition':{k:right.get(k) for k in DEFINITION_KEYS} if right else None}
-            if left is not None and right is not None:
+                 'reference_evidence':doc,
+                 'reference_locator':locator,
+                 'input_definition':_definition(left, field),
+                 'reference_definition':_definition(right, field)}
+            if left is not None and doc is not None:
                 keys=DEFINITION_KEYS[:-1]  # independently prepared reference need not share producer version
                 if item.get('raw_snapshot_verified') is not True:
                     row['status']='unverified_input_snapshot'
-                elif (item.get('raw_sha256') == row['reference_evidence']['sha256'] or
-                      row['reference_evidence']['url'] in (item.get('source', {}).get('dataset_url'),
-                                                           item.get('source', {}).get('resource_url'))):
+                elif item.get("raw_sha256") == doc["sha256"] or source_endpoint(doc["url"]) in input_urls:
                     row['status']='not_independent_reference'
-                elif any(left.get(k) in UNKNOWN or right.get(k) in UNKNOWN for k in keys):
+                elif any(row['input_definition'][k] in UNKNOWN or row['reference_definition'][k] in UNKNOWN for k in keys):
                     row['status']='definition_unverified'
-                elif any(left.get(k) != right.get(k) for k in keys):
+                elif any(row['input_definition'][k] != row['reference_definition'][k] for k in keys):
                     row['status']='definition_mismatch'
                 elif left.get(field) is None or right.get(field) is None:
                     row['status']='missing_value'
@@ -159,7 +183,8 @@ def main(argv=None):
             raise ValueError('market reference evidence exceeds byte budget')
         if hashlib.sha256(raw).hexdigest()!=evidence.get('sha256'):
             raise ValueError('market reference evidence checksum mismatch')
-    observations=read_prices(database,args.market,args.symbols,args.trade_date,args.known_at,snapshots)
+    observations = read_prices(database, args.market, args.symbols, args.trade_date, args.known_at, snapshots,
+                               require_all=False, budget=HistoryBudget())
     result=review(observations,reference,args.symbols,args.trade_date,args.market.upper(),absolute_tolerance=args.absolute_tolerance)
     result['reference_file_sha256']=hashlib.sha256(body).hexdigest()
     encoded = canonical(result, max_bytes=MAX_INPUT_BYTES)

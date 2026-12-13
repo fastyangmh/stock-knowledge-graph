@@ -117,6 +117,10 @@ def _number(value: str, *, integer=False, missing=False):
 def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: str, *, unit_review=None) -> dict:
     source = source_info(feed)
     requested = _symbols(symbols)
+    if unit_review is not None:
+        from .research_history import MAX_INPUT_BYTES, canonical
+        # The attestation is stored independently with every selected observation.
+        canonical(unit_review, max_bytes=MAX_INPUT_BYTES // len(requested))
     target = iso_date(expected_date)
     observed = timestamp(observed_at)
     if target > observed.astimezone(ZoneInfo("Asia/Taipei")).date():
@@ -186,7 +190,7 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             record.update(price_basis="source_unadjusted", price_unit="source_reported", turnover_unit="source_reported",
                           missing_price_fields=[key for key in ("open", "high", "low", "close") if record[key] is None])
             if unit_review is not None:
-                record = apply_review(record, unit_review, source["source_id"], checksum)
+                record = apply_review(record, unit_review, source["source_id"], checksum, observed_at=observed_at)
             records[symbol] = record
     except ValueError as exc:
         profile["selected_value_validation"] = "failed"

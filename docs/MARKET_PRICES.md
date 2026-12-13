@@ -86,3 +86,8 @@ uv run --locked python -m local.market_review \
 `market_prices --unit-review <私有檔案>` 接受 `market-unit-review-1.0`，以 `source_id`、原 CSV 的 `raw_sha256`、`trade_date` 和 `symbols` 指定適用範圍。`evidence` 列出 HTTPS 網址、雜湊、取得時間及定位。審閱者須明列 `price_unit`、`price_currency`、`volume_unit`、`turnover_unit`、`turnover_currency`、`trades_unit`、`price_basis`、`trading_scope`。經審閱的版本保留原始精度與未還原價格。在獨立行情庫重建新版即可比對舊觀察。
 
 報告記錄兩側定義、來源與差額。`--absolute-tolerance` 預設為零，對此次七欄共同生效。所有必要欄位相符或落在允許誤差內時退出 0。缺件、自我比對、來源定義不明或有未解差異時，結果為 `needs_review` 並退出 2。
+
+
+若七欄的來源分屬不同表格，可在參考列的 `field_evidence` 逐欄指定 `evidence_id` 與 `locator`。列級定位供其餘欄位共用。僅提供逐欄定位時，缺少定位的欄會列為 `missing_reference`。原件和參考都可用 `field_scopes` 逐欄覆寫該列的 `trading_scope`，例如成交股數的交易範圍可與開收盤價分開。重播依照當時觀察時間驗證幣別與範圍證據的可見性。
+
+幣別識別值取自 ISO 4217 維護機構 SIX 的現行與歷史清單，排除測試及無幣別代碼。每筆實際幣別仍須有當時的來源證據。[現行清單](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml)、[歷史清單](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-three.xml)

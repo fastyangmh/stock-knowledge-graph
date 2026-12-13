@@ -11,7 +11,7 @@ import math
 from decimal import Decimal, InvalidOperation, localcontext
 from zoneinfo import ZoneInfo
 
-from .market_units import DEFINITION_KEYS
+from .market_units import DEFINITION_KEYS, field_scopes
 from .dates import iso_date, timestamp
 from .financial_definitions import financial_definition
 from .research_history import canonical
@@ -96,7 +96,7 @@ def _market_ref(item):
             "close":record["close"], "volume_shares":record["volume_shares"],
             "market":record.get("market"), "price_unit":record.get("price_unit"),
             "price_basis":record.get("price_basis"),
-            **{key: record[key] for key in DEFINITION_KEYS if key in record and record.get("normalization_version") is not None}}
+            **{key: record[key] for key in (*DEFINITION_KEYS, "field_scopes") if key in record and record.get("normalization_version") is not None}}
 
 
 def _price_checks(items, sid, target, cutoff, config):
@@ -133,7 +133,7 @@ def _price_checks(items, sid, target, cutoff, config):
         if len(history) < count:
             continue
         identities = {(r["source"]["source_id"], r["source"].get("dataset_url"), r["record"].get("market"),
-                       *(r["record"].get(key) for key in DEFINITION_KEYS)) for r in used}
+                       *(r["record"].get(key) for key in DEFINITION_KEYS), tuple(sorted(field_scopes(r["record"]).items()))) for r in used}
         if len(identities) != 1 or any(r.get("raw_snapshot_verified") is not True for r in used):
             check.update(status="not_comparable", reason="mixed_source_basis_or_unverified_snapshot")
             continue

@@ -10,9 +10,11 @@
 
 macOS arm64、Python 3.11.11。基準 `uv run --locked python -m local.check` 通過 531 個測試、241 個子測試。採用原票的合成入口，先觀察缺少審閱參數與不同定義仍被比較的失敗。另先重現相同行情檔換一種編碼會被當作獨立參考，以及兩個交易範圍的提醒被合為同一事件。
 
-- `.venv/bin/python -m pytest -q local/tests/test_market_unit_review.py` 通過 9 個測試及 13 個子測試。兩市各兩個合成股號另經正式匯入與抽檢 CLI，七欄全相符、單欄有差、無參考三種情境分別退出 0、2、2。
-- `uv run --locked python -m local.check` 與 `uv run --locked python -m local.check --frontend` 均成功，540 個 Python 測試、254 個子測試及 55 個前端測試通過。Chromium 已跑 `scripts/event_browser_smoke.py --live-http` 及 `scripts/event_facts_browser_smoke.py`。
+- `.venv/bin/python -m pytest -q local/tests/test_market_unit_review.py` 通過 12 個測試及 16 個子測試。兩市各兩個合成股號另經正式匯入與抽檢 CLI，七欄全相符、單欄有差、無參考三種情境分別退出 0、2、2。
+- `uv run --locked python -m local.check` 與 `uv run --locked python -m local.check --frontend` 均成功，543 個 Python 測試、257 個子測試及 55 個前端測試通過。Chromium 已跑 `scripts/event_browser_smoke.py --live-http` 及 `scripts/event_facts_browser_smoke.py`。
 - 交易日曆 06 的私有日曆及事件 16 次重播通過，沿用原票的首次事件及原件核對。兩市場真實行情按封存的原交易日、原截止與參考清單各重播兩次，均得到待補參考的退出碼 2，報告雜湊與封存一致。
+
+審查後已增測逐欄來源定位與各自交易範圍、缺少個股行情時的報告、同一網址不同呈現方式、無幣別代碼，以及審閱原件晚於觀察的情況。原截止僅採用觀察當時已取得的單位證據。
 
 ## 待補資料及重驗
 

@@ -77,7 +77,7 @@ def _definition(report, check):
             "formula": check["formula"], "threshold": check["threshold"], "unit": check["unit"],
             "sources": [list(pair) for pair in sources], "price_bases": source_basis}
     if check["category"] == "price_volume":
-        reviewed = {canonical({k: row.get(k) for k in DEFINITION_KEYS}).decode()
+        reviewed = {canonical({k: row[k] for k in (*DEFINITION_KEYS, "field_scopes") if k in row}).decode()
                     for row in check["evidence"] if row.get("normalization_version") is not None}
         if reviewed:
             definition["reviewed_market_bases"] = sorted(reviewed)

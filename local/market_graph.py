@@ -64,12 +64,12 @@ def market_snapshot(database, budget=None):
         yield conn
 
 
-def read_prices(database, feed: str, symbols, trade_date: str, known_at: str, snapshot_dir=None, *, budget=None) -> list[dict]:
+def read_prices(database, feed: str, symbols, trade_date: str, known_at: str, snapshot_dir=None, *, budget=None, require_all=True) -> list[dict]:
     with market_snapshot(database, budget) as conn:
-        return read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, budget=budget)
+        return read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, budget=budget, require_all=require_all)
 
 
-def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, *, budget=None):
+def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir, *, budget=None, require_all=True):
     info = source_info(feed)
     symbols = list(symbols)
     if not symbols or len(set(symbols)) != len(symbols) or any(not re.fullmatch(r"[0-9]{4}", s) for s in symbols):
@@ -120,7 +120,7 @@ def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir
         writer.writerow(FEEDS[feed]["columns"])
         writer.writerow([record.get(key) if record.get(key) is not None else "--" for key in FIELDS])
         normalized = normalize(buffer.getvalue().encode(), feed, [row["symbol"]], trade_date, row["observed_at"])
-        if reviewed_record(normalized["records"][0], record, info["source_id"], row["raw_sha256"]) != record:
+        if reviewed_record(normalized["records"][0], record, info["source_id"], row["raw_sha256"], observed_at=row["observed_at"]) != record:
             raise ValueError("market record values/basis fail normalized contract")
         verified = False
         if snapshot_dir is not None:
@@ -137,7 +137,7 @@ def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir
             if len(body) > MAX_BYTES or hashlib.sha256(body).hexdigest() != row["raw_sha256"]:
                 raise ValueError("market raw snapshot checksum mismatch")
             original = normalize(body, feed, [row["symbol"]], trade_date, row["observed_at"])
-            if reviewed_record(original["records"][0], record, info["source_id"], row["raw_sha256"]) != record:
+            if reviewed_record(original["records"][0], record, info["source_id"], row["raw_sha256"], observed_at=row["observed_at"]) != record:
                 raise ValueError("market record does not match its raw source snapshot")
             verified = True
         item = {"record": record, "raw_snapshot_verified": verified, "source": source, "observed_at": row["observed_at"],
@@ -147,7 +147,7 @@ def read_snapshot_prices(conn, feed, symbols, trade_date, known_at, snapshot_dir
             raise ValueError("conflicting market revisions at the same instant")
         if prior is None or observed > timestamp(prior["observed_at"]):
             latest[row["symbol"]] = item
-    if set(latest) != set(symbols):
+    if require_all and set(latest) != set(symbols):
         raise ValueError("market coverage missing at known_at: " + ",".join(sorted(set(symbols)-set(latest))))
     return [latest[symbol] for symbol in sorted(latest)]
 

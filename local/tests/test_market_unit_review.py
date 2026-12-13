@@ -151,7 +151,7 @@ class MarketUnitReviewTests(unittest.TestCase):
         from local.market_review import review
         from local.market_units import apply_review
         legacy=normalize(CSV,'twse',['1000'],DAY,OBS)['records'][0]
-        row=apply_review(legacy,definition(),'twse_daily_11549',hashlib.sha256(CSV).hexdigest())
+        row=apply_review(legacy,definition(),'twse_daily_11549',hashlib.sha256(CSV).hexdigest(), observed_at=OBS)
         item={'record':row,'raw_snapshot_verified':True,'raw_sha256':hashlib.sha256(CSV).hexdigest()}
         evidence={'id':'independent','url':'https://www.twse.com.tw/ref','sha256':'b'*64,'retrieved_at':OBS}
         ref={'schema_version':'market-reference-1.0','records':[{**row,'close':'10.5','evidence_id':'independent','locator':'seven source columns'}], 'evidence':[evidence]}
@@ -190,8 +190,59 @@ class MarketUnitReviewTests(unittest.TestCase):
         record = normalize(CSV, "twse", ["1000"], DAY, OBS, unit_review=definition())["records"][0]
         observation = {"record": record, "raw_snapshot_verified": True, "source": source,
                        "raw_sha256": hashlib.sha256(CSV).hexdigest()}
-        evidence = {"id": "same-data", "url": source["resource_url"], "sha256": "b" * 64, "retrieved_at": OBS}
+        evidence = {"id": "same-data", "url": source["resource_url"] + "#columns", "sha256": "b" * 64, "retrieved_at": OBS}
         reference = {"schema_version": "market-reference-1.0", "evidence": [evidence],
                      "records": [{**record, "evidence_id": "same-data", "locator": "row 1000"}]}
         report = review([observation], reference, ["1000"], DAY, "TWSE")
         self.assertEqual(report["counts"], {"not_independent_reference": 7})
+
+    def test_attested_currency_and_available_time_are_required(self):
+        from local.market_prices import normalize
+
+        for currency in ("XXX", "XTS", "QQQ"):
+            with self.subTest(currency=currency):
+                units = definition()
+                units.update(price_currency=currency, turnover_currency=currency)
+                with self.assertRaisesRegex(ValueError, "currency"):
+                    normalize(CSV, "twse", ["1000"], DAY, OBS, unit_review=units)
+        units = definition()
+        units["evidence"][0]["retrieved_at"] = "2020-01-03T09:00:00Z"
+        with self.assertRaisesRegex(ValueError, "after|future"):
+            normalize(CSV, "twse", ["1000"], DAY, OBS, unit_review=units)
+
+    def test_partial_market_coverage_writes_each_missing_field(self):
+        from local.market_review import main
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ingest(CSV, "twse", ["1000"], DAY, db=root/"prices.db", output=root/"raw",
+                   observed_at=OBS, acquisition="local_file_unverified", unit_review=definition())
+            reference = root/"reference.json"
+            reference.write_text(json.dumps({"schema_version":"market-reference-1.0","evidence":[],"records":[]}))
+            output = root/"result.json"
+            rc = main(["--db", str(root/"prices.db"), "--snapshots", str(root/"raw"), "--market", "twse",
+                       "--symbols", "1000", "1001", "--trade-date", DAY, "--known-at", OBS,
+                       "--reference", str(reference), "--output", str(output)])
+            self.assertEqual(rc, 2)
+            self.assertEqual(json.loads(output.read_bytes())["counts"], {"missing_reference":7, "missing_input":7})
+
+    def test_separate_field_sources_and_transaction_scopes(self):
+        from local.market_prices import normalize
+        from local.market_review import review
+
+        units = definition()
+        units["field_scopes"] = {"volume_shares": "regular_oddlot_afterhours"}
+        record = normalize(CSV, "twse", ["1000"], DAY, OBS, unit_review=units)["records"][0]
+        item = {"record": record, "raw_snapshot_verified": True, "raw_sha256": units["raw_sha256"]}
+        evidence = [{"id": name, "url": "https://example.org/"+name, "sha256": char * 64, "retrieved_at":OBS}
+                    for name, char in [("prices", "b"), ("volumes", "c")]]
+        row = {**record, "evidence_id":"prices", "locator":"price table",
+               "field_evidence":{"volume_shares":{"evidence_id":"volumes", "locator":"volume table"}}}
+        ref = {"schema_version":"market-reference-1.0", "evidence":evidence, "records":[row]}
+        report = review([item], ref, ["1000"], DAY, "TWSE")
+        volume = next(r for r in report["rows"] if r["field"] == "volume_shares")
+        self.assertEqual((volume["reference_evidence"]["id"], volume["reference_locator"]), ("volumes","volume table"))
+        self.assertEqual(volume["input_definition"]["trading_scope"], "regular_oddlot_afterhours")
+        self.assertEqual(report["counts"], {"equal": 7})
+        row["field_scopes"] = {}
+        self.assertEqual(review([item],ref,["1000"],DAY,"TWSE")["counts"], {"equal":6,"definition_mismatch":1})

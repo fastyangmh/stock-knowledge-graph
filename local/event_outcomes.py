@@ -65,6 +65,8 @@ snapshot references, and validate numeric/time contracts before calculation.
             body = {key: node.get(key) for key in (
                 "close", "volume_shares", "market", "price_unit", "price_basis",
                 "raw_sha256", "raw_snapshot_verified", "acquisition", *DEFINITION_KEYS)}
+            if node.get("field_scopes"):
+                body["field_scopes"] = copy.deepcopy(node["field_scopes"])
         elif (kind == "financial_metric" and node.get("stock_id") == sid
               and node.get("metric") in REVENUE_KEYS and node.get("period_type") == "month"):
             metric, period = node["metric"], node["period_end"]
@@ -109,6 +111,8 @@ def basis(fact):
     keys = (("source_id", "source_url", "market", *DEFINITION_KEYS)
             if fact["metric"] == "market" else
             ("source_id", "source_url", "unit", "currency", "consolidation", "value_basis", "period_type"))
+    if fact.get("field_scopes"):
+        keys += ("field_scopes",)
     if "fact_id" in fact:
         keys += ("normalization_version", "statement_scope", "report_basis")
     elif fact.get("normalization_version") is not None:
