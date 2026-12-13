@@ -208,6 +208,23 @@ class EventCalendarTests(unittest.TestCase):
         self.assertEqual(study, self.study('replayed-study.json'))
         self.assertEqual(alerts, json.loads(alerts_file.read_bytes())['stocks'][SID])
 
+    def test_end_on_event_day_cannot_produce_an_empty_sequence(self):
+        self.anchor()
+        event, = self.study()['categories']['price_volume']['events']
+        self.end = self.start
+        result = self.coverage(event['event_id'], {}, weekdays=[0,1,2,3,4], success=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('interval', result.stderr)
+        self.assertFalse((self.root/'coverage.json').exists())
+
+    def test_short_range_with_unknown_day_cannot_contain_distant_horizons(self):
+        self.anchor()
+        event, = self.study()['categories']['price_volume']['events']
+        schedule = {'2019-01-05':'closed', '2019-01-06':'closed', '2019-01-08':'open'}
+        result = self.coverage(event['event_id'], schedule)
+        self.assertEqual([(h['horizon'], h['session']['availability']) for h in result['horizons']],
+                         [(1, 'unknown_calendar'), (5, 'outside_report_range'), (20, 'outside_report_range')])
+
     def test_wrong_market_anchor_or_omitted_sequence_start_preserve_prior_output(self):
         self.anchor()
         event, = self.study()['categories']['price_volume']['events']

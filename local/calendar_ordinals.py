@@ -91,7 +91,7 @@ def event_sequence(report, bundles, event_id):
     if baseline is not None and baseline['market'].lower() != report['market']:
         raise ValueError('anchor market does not match selected market')
     anchor_day = timestamp(event['event_at']).astimezone(TAIPEI).date()
-    if (iso_date(report['start']) - anchor_day).days > 1 or iso_date(report['end']) < anchor_day:
+    if (iso_date(report['start']) - anchor_day).days > 1 or iso_date(report['end']) <= anchor_day:
         raise ValueError('calendar interval must cover the sequence from the day after event capture')
     facts = []
     cutoff = timestamp(report['as_of'])
@@ -116,15 +116,15 @@ def event_sequence(report, bundles, event_id):
                      'quote': {k: quote[k] for k in ('run', 'captured_at', 'market', 'fact_id', 'close', 'volume_shares')}
                               if quote else None})
     horizons = []
-    unresolved = any(day['market_status'] in ('unknown', 'conflict')
-                     for day in report['days'] if day['date'] > anchor['taipei_date'])
+    possible_sessions = sum(day['market_status'] != 'closed' for day in report['days']
+                            if day['date'] > anchor['taipei_date'])
     for outcome in event['outcomes']:
         if outcome['metric'] != 'close_change_pct':
             continue
         horizon = outcome['horizon']
         target = next((day for day in rows if day['session_ordinal'] == horizon), None)
         session = ({k: target[k] for k in ('date', 'availability', 'continuity', 'close_continuity')} if target else
-                   {'date': None, 'availability': 'unknown_calendar' if unresolved else 'outside_report_range',
+                   {'date': None, 'availability': 'unknown_calendar' if horizon <= possible_sessions else 'outside_report_range',
                     'continuity': None, 'close_continuity': None})
         target = next((day for day in rows if day['quote_ordinal'] == horizon), None)
         quote = ({'date': target['date'], **target['quote']} if target else
