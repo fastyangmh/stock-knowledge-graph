@@ -15,7 +15,13 @@ FIELDS = {'schema_version', 'action', 'group', 'key', 'source_id', 'target_snaps
 
 
 def record_key(group, row):
-    return tuple(row[field] for field in KEY_FIELDS[group])
+    key = tuple(row[field] for field in KEY_FIELDS[group])
+    return (*key, row.get("period_type") or "") if group == "chip_metrics" else key
+
+
+def same_source(first, second):
+    return all(first.get(key) == second.get(key) for key in ("source_id", "provider", "url"))
+
 
 
 def record_available_at(group, row):
@@ -34,7 +40,10 @@ def validate_notice(notice):
     group, key = notice['group'], notice['key']
     if not isinstance(group, str) or group not in KEY_FIELDS:
         raise ValueError('unsupported source revision group')
-    if (not isinstance(key, dict) or set(key) != set(KEY_FIELDS[group])
+    valid_keys = [set(KEY_FIELDS[group])]
+    if group == "chip_metrics":
+        valid_keys.append(valid_keys[0] | {"period_type"})
+    if (not isinstance(key, dict) or set(key) not in valid_keys
             or not all(isinstance(v, str) and v.strip() for v in key.values())):
         raise ValueError('invalid source revision logical key')
     if notice['action'] not in ('withdraw', 'correct', 'republish'):
@@ -93,9 +102,7 @@ class RevisionTarget:
 
     def inspect(self, sha, observed, prior, now):
         if sha == self.notice['target_snapshot_sha256'] and not any(
-                source.get('source_id') == self.source['source_id']
-                and source.get('provider') == self.source['provider']
-                and source.get('url') == self.source.get('url') for source in prior.get('sources', [])):
+                same_source(source, self.source) for source in prior.get('sources', [])):
             raise ValueError('source revision origin differs from target source')
         prior_notice = prior.get('source_revision')
         if prior_notice:
@@ -179,12 +186,20 @@ def audit_revisions(snapshots, entries, facts, stock_ids, cutoff, graphs):
         notice = payload['source_revision']
         previous = by_sha.get(notice['target_snapshot_sha256'])
         source = payload['sources'][0]
-        if (not previous or not any(all(row.get(k) == source.get(k) for k in ('source_id', 'provider', 'url'))
-                                    for row in previous['sources'])
+        if (not previous or not any(same_source(row, source) for row in previous['sources'])
                 or timestamp(previous['recorded_at']) > timestamp(snapshot['recorded_at'])
                 or timestamp(previous['observed_at']) > timestamp(snapshot['observed_at'])):
             raise ValueError('unresolved source revision parent')
         group = notice['group']
+        if "parent_payload" in previous:
+            original = previous["parent_payload"]
+            if (validate_payload(original)["observed_at"] != previous["observed_at"] or
+                    original["sources"] != previous["sources"] or original["metadata"] != previous["metadata"]):
+                raise ValueError("source revision parent metadata mismatch")
+            rows = [row for row in original.get(group, []) if row["source_id"] == source["source_id"]
+                    and record_key(group, row) == record_key(group, notice["key"])]
+            if len(rows) != 1 or record_scope(group, rows[0]) != {row["stock_id"] for row in payload["stocks"]}:
+                raise ValueError("source revision parent row or stock scope mismatch")
         key = (group, source['source_id'], record_key(group, notice['key']))
         prior = heads.get(key)
         if ((prior and prior['sha256'] != previous['sha256'])

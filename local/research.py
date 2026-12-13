@@ -188,6 +188,10 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                 path = 'revisions/' + item['sha256'] + '.json'
                 revision_files[path] = item.pop('revision_payload')
                 item['revision_path'] = path
+        parent_hashes = {envelope["source_revision"]["target_snapshot_sha256"] for envelope in revision_files.values()}
+        ordinary_parents = sorted(parent_hashes - {item["sha256"] for item in quality["snapshots"] if "revision_path" in item})
+        if revision_files:
+            quality["revision_parent_evidence"] = {"version": 1, "snapshots": ordinary_parents}
         facts = build_facts(payload, quality, stock_ids, cutoff, market_history,
                             price_market if prices_db else None, trade_date)
         alert_report = None
@@ -281,6 +285,13 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                 (stage/'revisions').mkdir()
                 for path, envelope in revision_files.items():
                     atomic_bytes(stage/path, canonical(envelope, max_bytes=json_budget))
+            if ordinary_parents:
+                (stage/"revision_parents").mkdir()
+                for digest in ordinary_parents:
+                    row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
+                    if not row:
+                        raise ValueError("unresolved source revision parent")
+                    atomic_bytes(stage/"revision_parents"/(digest+".json"), row[0].encode("utf-8"))
             facts_body = canonical(facts, max_bytes=json_budget)
             atomic_bytes(stage/"research-facts.json", facts_body)
             report["research_facts"] = {"schema_version": facts["schema_version"], "path": "research-facts.json",

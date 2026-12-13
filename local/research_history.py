@@ -172,39 +172,47 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
         migrating = schema == 0 and enable_source_revisions
         if 'source_revision' in payload and schema == 0 and not migrating:
             raise ValueError('explicit migration requires --enable-source-revisions')
-        old = conn.execute("SELECT observed_at,recorded_at,payload_json FROM research_snapshots WHERE sha256=?", (checksum,)).fetchone()
-        target = RevisionTarget(payload) if old is None and 'source_revision' in payload else None
-        adding = int(old is None)
+        target = RevisionTarget(payload) if 'source_revision' in payload else None
+        old = None
         sizes = conn.execute("SELECT length(CAST(payload_json AS BLOB)) FROM research_snapshots LIMIT ?",
                              (MAX_REPLAY_SNAPSHOTS + 1,))
-        read_bytes = len(body) if adding else 0
+        read_bytes = count = 0
         for count, (size,) in enumerate(sizes, 1):
             read_bytes += size
-            if count + adding > MAX_REPLAY_SNAPSHOTS or size > MAX_INPUT_BYTES or read_bytes > MAX_REPLAY_BYTES:
+            if count > MAX_REPLAY_SNAPSHOTS or size > MAX_INPUT_BYTES or read_bytes > MAX_REPLAY_BYTES:
                 raise ValueError('normalization ledger inspection budget exceeded')
+
         prior_rows = conn.execute("SELECT sha256,observed_at,recorded_at,payload_json FROM research_snapshots "
                                   "ORDER BY observed_at,recorded_at,sha256")
         for sha, observed, registered, prior_body in prior_rows:
             prior_bytes = prior_body.encode('utf-8')
             prior = strict_json(prior_bytes)
-            if migrating or target:
+            if migrating or target or checksum == sha:
                 if (hashlib.sha256(prior_bytes).hexdigest() != sha or validate_payload(prior)['observed_at'] != observed
                         or not timestamp(observed) <= timestamp(registered) <= timestamp(recorded)
                         or (migrating and 'source_revision' in prior)):
                     raise ValueError('invalid prior snapshot during source revision validation')
-            if target:
+            if sha == checksum:
+                old = sha, registered, validate_payload(prior)
+            elif target and prior.get('source_revision') == payload['source_revision']:
+                # The operator may observe the same notice and original bytes a second time.
+                # Match every piece of evidence and every replacement field except that later clock.
+                comparison = {**payload, "metadata": {**payload["metadata"], "observed_at": prior["metadata"]["observed_at"]}}
+                if canonical(comparison) == prior_bytes:
+                    old = sha, registered, validate_payload(prior)
+            if target and old is None:
                 target.inspect(sha, observed, prior, timestamp(recorded))
             if prior['metadata'].get('normalization_version') != version:
                 raise ValueError('normalization version changed; use a separate ledger and output root')
-        if target:
+        if target and old is None:
             target.verify()
         if migrating:
             conn.execute("PRAGMA user_version=1")
         if old:
-            if old[0] != quality["observed_at"] or old[2].encode("utf-8") != body:
-                raise ValueError("immutable normalized snapshot has been changed")
-            recorded = old[1]
+            checksum, recorded, quality = old
         else:
+            if count + 1 > MAX_REPLAY_SNAPSHOTS or read_bytes + len(body) > MAX_REPLAY_BYTES:
+                raise ValueError("normalization ledger inspection budget exceeded")
             conn.execute("INSERT INTO research_snapshots VALUES(?,?,?,?)",
                          (checksum, quality["observed_at"], recorded, body.decode("utf-8")))
         conn.execute("RELEASE research_observation")

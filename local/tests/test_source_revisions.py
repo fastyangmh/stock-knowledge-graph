@@ -273,3 +273,56 @@ class SourceRevisionTests(unittest.TestCase):
         original = audit_bundle(self.runs, self.original['run']).graphs['TW:1000']
         old_stock, = [node for node in original['nodes'] if node['type'] == 'stock']
         self.assertEqual(stock['label'], old_stock['label'])
+
+    def test_same_notice_seen_again_keeps_first_registration_and_version(self):
+        data = self.notice(self.original)
+        first = self.submit(data, enable_source_revisions=True)
+        repeated = copy.deepcopy(data)
+        repeated["metadata"]["observed_at"] = T2
+        second = self.submit(repeated)
+        self.assertFalse(second["registered_snapshot"]["inserted"])
+        for field in ("sha256", "observed_at", "recorded_at"):
+            self.assertEqual(second["registered_snapshot"][field], first["registered_snapshot"][field])
+        self.assertEqual(self.values(second), [])
+        self.assertEqual(len(second["quality"]["source_revisions"]), 1)
+
+    def test_replay_preserves_optional_period_type_of_existing_chip_rows(self):
+        import sqlite3
+        from local.research_history import record_snapshot, replay, utc_now
+
+        data = payload()
+        trade = {"stock_id":"TW:1000","source_id":"synthetic","metric":"shares",
+                 "trade_date":"2019-12-31","unit":"share","available_at":T0}
+        data["chip_metrics"] = [{**trade,"period_type":"day","value":10},
+                               {**trade,"period_type":"month","value":100}]
+        with sqlite3.connect(":memory:") as db:
+            record_snapshot(db, data)
+            rows, _ = replay(db, {"TW:1000"}, utc_now())
+        self.assertEqual({row["period_type"]:row["value"] for row in rows["chip_metrics"]},
+                         {"day":10,"month":100})
+
+    def test_first_withdrawal_preserves_auditable_original_row_and_stock_scope(self):
+        notice = self.notice(self.original)
+        report = self.submit(notice, enable_source_revisions=True)
+        target = self.original["registered_snapshot"]["sha256"]
+        file = self.runs/report["run"]/"revision_parents"/(target+".json")
+        self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(), target)
+        self.assertEqual(json.loads(file.read_bytes()), self.base)
+        bundle = audit_bundle(self.runs, report["run"])
+        self.assertEqual(bundle.summary()["revision_parent_evidence"], "verified")
+
+    def test_duplicate_migration_checks_size_before_reading_existing_body(self):
+        import sqlite3
+        from unittest.mock import patch
+        from local.research_history import record_snapshot
+
+        with sqlite3.connect(":memory:") as db:
+            record_snapshot(db, self.base)
+            queries = []
+            db.set_trace_callback(queries.append)
+            with patch("local.research_history.MAX_REPLAY_BYTES", 1):
+                with self.assertRaisesRegex(ValueError, "budget"):
+                    record_snapshot(db, self.base, enable_source_revisions=True)
+            self.assertFalse(any("payload_json" in query and "SELECT" in query
+                                 and "length(" not in query for query in queries))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
