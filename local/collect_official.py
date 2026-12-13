@@ -74,12 +74,12 @@ def fetch_csv(url, timeout=20, max_bytes=15_000_000):
 def save_failure(out, item, completed, stage, exc, body=None):
     attempt_id = uuid.uuid4().hex
     captured = getattr(exc, "response_body", body)
-    failure = {"dataset_id": item["dataset_id"], "resource_url": item["resource_url"],
+    failure = {"dataset_id": item.get("dataset_id"), "resource_url": item.get("resource_url"),
                "retrieved_at": now(), "stage": stage, "error_type": type(exc).__name__,
                "error": str(exc), "error_category": getattr(exc, "error_category", (
                    "http_error" if isinstance(exc, HTTPError) else
                    "network_error" if isinstance(exc, OSError) else "validation_error")),
-               **body_metadata(captured, item["resource_url"])}
+               **body_metadata(captured, item.get("resource_url"))}
     if hasattr(exc, "profile"):
         failure["profile"] = exc.profile
     if captured is not None:
@@ -106,6 +106,7 @@ def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=
     out.mkdir(parents=True,exist_ok=True)
     results = []
     normalized_inputs = []
+    captured_sources = {}
     with exclusive_lock(out):
         for index,item in enumerate(datasets):
             stage = "fetch"
@@ -121,6 +122,7 @@ def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=
                 rows = csv_rows(body)
                 profile = dataset_profile(item, rows, retrieved_at, selected)
                 normalized_inputs.append((item, rows, retrieved_at))
+                captured_sources[item["dataset_id"]] = (item, body)
                 stage = "snapshot_persistence"
                 checksum = hashlib.sha256(body).hexdigest()
                 relative = f"{item['dataset_id']}/{checksum}.csv"
@@ -141,7 +143,8 @@ def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=
                 as_of = timestamp(normalized_inputs[-1][2]).astimezone(ZoneInfo("Asia/Taipei")).date().isoformat()
                 normalize_records(normalized_inputs, selected, as_of=as_of)
             except Exception as exc:
-                save_failure(out, item, results, "selected_values", exc, body)
+                failed_source, failed_body = captured_sources.get(getattr(exc, "dataset_id", None), ({}, None))
+                save_failure(out, failed_source, results, "selected_values", exc, failed_body)
                 raise
         manifest = {"schema_version":"1.0","generated_at":now(),"datasets":results,
                     "selected_value_validation": "passed" if selected else "not_requested"}

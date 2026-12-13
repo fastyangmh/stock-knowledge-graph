@@ -138,7 +138,7 @@ def normalize_records(datasets, universe, *, as_of):
     observed_times = []
     company_ids, revenue_ids = set(), set()
     seen_datasets = set()
-    for source,rows,retrieved_at in datasets:
+    def normalize_source(source, rows, retrieved_at):
         sid = source["dataset_id"]
         if sid in seen_datasets:
             raise ValueError("Duplicate dataset snapshot")
@@ -150,13 +150,6 @@ def normalize_records(datasets, universe, *, as_of):
         observed_times.append(observed.isoformat())
         sources[sid] = {"source_id":sid,"provider":source["provider"],
                         "url":source["dataset_url"],"license_type":"OGDL-1.0"}
-        required = {"出表日期","公司代號","公司名稱"}
-        if source["kind"] == "monthly_revenue":
-            required |= {"資料年月","營業收入-當月營收"}
-        elif source["kind"] != "companies":
-            raise ValueError("Unsupported official dataset kind")
-        if not rows or any(not required.issubset(row) for row in rows):
-            raise ValueError(f"{sid}: required source fields are missing")
         dataset_profile(source, rows, retrieved_at, selected)
         seen_rows = set()
         for row in rows:
@@ -213,6 +206,12 @@ def normalize_records(datasets, universe, *, as_of):
                 "published_at":observed.isoformat(),"available_at":observed.isoformat(),
                 "availability_basis":"observed_at_retrieval_not_original_publication",
                 "source_report_date":reported.isoformat(),"period_end":period,"unit":"source_reported",**provenance}
+    for source, rows, retrieved_at in datasets:
+        try:
+            normalize_source(source, rows, retrieved_at)
+        except ValueError as exc:
+            exc.dataset_id = source["dataset_id"]
+            raise
     missing = selected-company_ids
     if missing:
         raise ValueError("Company coverage incomplete: "+", ".join(sorted(missing)))

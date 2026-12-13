@@ -202,3 +202,46 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(failure['body_truncated'])
         self.assertIsNone(failure['sha256'])
         self.assertEqual((self.root/'snapshots'/failure['path']).read_bytes(), COMPANY)
+
+    def test_partial_http_table_does_not_advance_successful_batch(self):
+        previous = self.collect()
+        response = Response(COMPANY, self.sources[0]['resource_url'])
+        response.status = 206
+        response.headers['Content-Range'] = 'bytes 0-99/200'
+        with patch('local.collect_official.build_opener') as build, patch('local.collect_official.time.sleep'):
+            build.return_value.open.side_effect = [response, Response(REVENUE, self.sources[1]['resource_url'])]
+            with self.assertRaisesRegex(ValueError, 'Partial'):
+                collect_main(['--output-dir', str(self.root/'snapshots')])
+        failure = json.loads(next((self.root/'snapshots').glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertTrue(failure['body_truncated'])
+        self.assertEqual(failure['http_status'], 206)
+        self.assertEqual(previous, json.loads((self.root/'snapshots/retrieval_manifest.json').read_text()))
+
+    def test_selected_company_error_identifies_the_company_source(self):
+        invalid = COMPANY.replace(b'Synthetic A', b'')
+        with self.assertRaisesRegex(ValueError, 'Empty company'):
+            self.collect((invalid, REVENUE), extra=('--symbols', '2330', '2454'))
+        folder = self.root/'snapshots'
+        failure = json.loads(next(folder.glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertEqual(failure['dataset_id'], self.sources[0]['dataset_id'])
+        self.assertEqual(failure['resource_url'], self.sources[0]['resource_url'])
+        self.assertEqual((folder/failure['path']).read_bytes(), invalid)
+
+    def test_403_receipt_preserves_status_when_error_body_times_out(self):
+        from urllib.error import HTTPError
+
+        class UnavailableBody(io.BytesIO):
+            def read(self, *args):
+                raise TimeoutError('response body timed out')
+
+        url = self.sources[0]['resource_url']
+        error = HTTPError(url, 403, 'forbidden', {'Content-Type': 'text/plain'}, UnavailableBody())
+        with patch('local.collect_official.build_opener') as build:
+            build.return_value.open.side_effect = error
+            with self.assertRaises(HTTPError):
+                collect_main(['--output-dir', str(self.root/'snapshots')])
+        failure = json.loads(next((self.root/'snapshots').glob('retrieval-failure-*.json')).read_text())['failure']
+        self.assertEqual(failure['http_status'], 403)
+        self.assertEqual(failure['content_type'], 'text/plain')
+        self.assertTrue(failure['body_truncated'])
+        self.assertIsNone(failure['sha256'])
