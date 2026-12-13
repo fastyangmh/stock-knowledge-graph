@@ -18,7 +18,7 @@
 | P0-01 | Python 3.11鎖定環境與真實模型重現 | 待驗收 | 開發者；可用套件／模型網路或已校驗快取 |
 | P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜、歷史與事件頁本輪已驗 | 開發／前端；P0-01可平行 |
 | P0-03 | SQLite、原始快照與NAS復原演練 | 待驗收 | 維運；既有backup工具 |
-| P1-01 | 官方端點全檔下載與欄位契約 | 待驗收／可能需修復 | 資料工程；不依賴指數名單 |
+| P1-01 | 官方端點全檔下載與欄位契約 | 兩市核准來源已驗 | 資料工程；不依賴指數名單 |
 | P1-02 | 單位、來源與原始財報抽檢 | 待驗收 | P1-01；資料工程＋領域核對 |
 | P1-03 | 季度三表／產業別財報適配 | 待開發 | P1-01、P1-02；資料工程 |
 | P1-04 | 法人／融資融券等籌碼適配 | 待開發 | 逐資料集來源審核；資料工程 |
@@ -63,7 +63,7 @@
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
 
-[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；上櫃來源另驗。
+[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 

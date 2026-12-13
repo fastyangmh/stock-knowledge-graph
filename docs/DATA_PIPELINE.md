@@ -107,3 +107,5 @@ uv run --locked python -m local.pipeline validate --output local/private/preview
 執行 `local.market_prices --market twse --symbols <股票代碼> ... --expected-date <交易日> --db <私有資料庫> --output <私有快照目錄>`。預期日期用於核對來源的全檔交易日。各次成功觀察另存以內容雜湊定名的收據，最新報告的 `receipt_path` 可定位該次版本。先前格式的最新報告仍然可讀。成功報告含全檔輪廓、所選股票的驗證結果及 HTTPS 回應資訊。使用 `--input` 重讀已保存檔案時會記錄為本機取得。錯誤收據另存於快照目錄。
 
 `local.research` 以 `--prices-db`、`--price-snapshots` 與 `--trade-date` 核對原件並附上行情；最後對新研究版本執行 `local.bundle_audit`。
+
+上櫃單市場驗收使用經核准的私有 registry，以 `local.collect_official --registry` 及 `local.official_import --registry` 取得對應公司的財務輸入；兩處傳入同一份 registry 和股票代碼。再用 `local.market_prices --market tpex` 取得固定日行情。執行 `local.research --price-market tpex`，並指定同一份 `--prices-db`、`--price-snapshots` 與原件日期 `--trade-date`，最後對該研究庫執行 `local.bundle_audit`。所選股票與市場須與財務輸入一致。[M1-07 驗收](../.scratch/private-research-ready/issues/07-tpex-market-source.md)
