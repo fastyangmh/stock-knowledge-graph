@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .bundle_audit import catalog
+from .calendar_ordinals import event_sequence, set_range_positions
 from .dates import analysis_cutoff, iso_date, timestamp
 from .event_study import save_report
 from .research_history import validate_symbols
@@ -92,15 +93,27 @@ def calendar_day(entries, market, day):
     return {'market_status': states.pop(), 'reason': 'calendar_entry', 'evidence_ids': surviving}
 
 
-def research_inputs(root, market, stock_ids, start, end, cutoff, max_runs, byte_budget):
+def audited_bundles(root, max_runs, byte_budget):
     summary, bundles = catalog(root, max_runs=max_runs, max_bytes=byte_budget)
     if summary['counts']['invalid'] or not summary['latest_valid']:
         raise ValueError('invalid research catalog or latest pointer')
-    inputs, observations, covered_until, market_witnesses = [], {}, {}, {}
-    first_facts = {}
-    for bundle in sorted(bundles.values(), key=lambda b: (timestamp(b.report['completed_at']), b.report['run'])):
+    return list(bundles.values())
+
+
+def saved_observation(fact, report):
+    observation = {key: fact[key] for key in ('id', 'source_id', 'observed_at', 'recorded_at',
+                                              'recorded_at_status', 'raw_sha256', 'close', 'volume_shares',
+                                              'turnover_raw', 'turnover_unit', 'price_unit', 'trades')}
+    observation.update(run=report['run'], captured_at=report['completed_at'])
+    return observation
+
+
+def research_inputs(bundles, market, stock_ids, start, end, cutoff):
+    inputs, first_captures, covered_until, market_witnesses = [], {}, {}, {}
+    for bundle in sorted(bundles, key=lambda b: (timestamp(b.report['completed_at']), b.report['run'])):
         report = bundle.report
-        if timestamp(report['completed_at']) > cutoff:
+        captured = timestamp(report['completed_at'])
+        if captured > cutoff:
             continue
         summary = bundle.summary()
         item = {key: summary[key] for key in ('run', 'known_at', 'completed_at', 'report_sha256', 'stock_ids', 'fact_scope')}
@@ -121,17 +134,14 @@ def research_inputs(root, market, stock_ids, start, end, cutoff, max_runs, byte_
                 market_witnesses.setdefault(day, {'id': fact['id'], 'stock_id': fact['stock_id'], 'run': report['run']})
                 if fact['stock_id'] not in stock_ids:
                     continue
-                observation = {key: fact[key] for key in ('id', 'source_id', 'observed_at', 'recorded_at',
-                                                          'recorded_at_status', 'raw_sha256', 'close', 'volume_shares',
-                                                          'turnover_raw', 'turnover_unit', 'price_unit', 'trades')}
-                observation.update(run=report['run'], captured_at=report['completed_at'])
                 key = (fact['stock_id'], day)
-                if key not in observations:
-                    observations[key] = observation
-                    first_facts[key] = fact
-                elif (timestamp(observations[key]['captured_at']) == timestamp(report['completed_at'])
-                      and first_facts[key] != fact):
+                if key not in first_captures:
+                    first_captures[key] = (fact, report)
+                    continue
+                first_fact, first_report = first_captures[key]
+                if timestamp(first_report['completed_at']) == captured and first_fact != fact:
                     raise ValueError(f"conflicting same-time quote capture for {market} {day} {fact['stock_id']}")
+    observations = {key: saved_observation(fact, report) for key, (fact, report) in first_captures.items()}
     return inputs, observations, covered_until, market_witnesses
 
 
@@ -163,7 +173,8 @@ def stock_day(status, observation, insufficient_scope):
     return {'status': state, 'reason': reason, 'observation': observation}
 
 
-def build(root, calendar, market, symbols, start, end, as_of, *, gap_evidence=None, max_runs=50, max_mib=256, max_rows=MAX_ROWS):
+def build(root, calendar, market, symbols, start, end, as_of, *,
+          event_id=None, gap_evidence=None, max_runs=50, max_mib=256, max_rows=MAX_ROWS):
     stock_ids = validate_symbols(symbols)
     first, last, cutoff = iso_date(start), iso_date(end), analysis_cutoff(as_of)
     day_count = (last - first).days + 1
@@ -175,8 +186,9 @@ def build(root, calendar, market, symbols, start, end, as_of, *, gap_evidence=No
     if day_count * len(eligible) > 1_000_000:
         raise ValueError('calendar evaluation budget exceeded')
     versions, gap_index, remaining = load_gaps(gap_evidence, cutoff, remaining, market, start, end, stock_ids)
+    bundles = audited_bundles(root, max_runs, remaining)
     inputs, observations, covered_until, market_witnesses = research_inputs(
-        root, market, stock_ids, start, end, cutoff, max_runs, remaining)
+        bundles, market, stock_ids, start, end, cutoff)
     outside = {sid: 'after_market_trade_date' if sid in covered_until else scope_reason(inputs, sid)
                for sid in stock_ids}
     days, market_counts = [], Counter()
@@ -199,10 +211,14 @@ def build(root, calendar, market, symbols, start, end, as_of, *, gap_evidence=No
             row['stocks'][sid] = result
             stock_counts[sid][result['status']] += 1
         days.append(row)
-    return {'schema_version': 'calendar-coverage-1', 'market': market, 'stock_ids': sorted(stock_ids),
-            'start': start, 'end': end, 'as_of': as_of, 'calendar': {'versions': eligible},
-            'gap_evidence': {'versions': versions}, 'diagnosis_counts': diagnostic_counts(days, stock_ids),
-            'inputs': inputs, 'days': days, 'market_counts': market_counts, 'stock_counts': stock_counts}
+    report = {'schema_version': 'calendar-coverage-1', 'market': market, 'stock_ids': sorted(stock_ids),
+              'start': start, 'end': end, 'as_of': as_of, 'calendar': {'versions': eligible},
+              'gap_evidence': {'versions': versions}, 'diagnosis_counts': diagnostic_counts(days, stock_ids),
+              'inputs': inputs, 'days': days, 'market_counts': market_counts, 'stock_counts': stock_counts}
+    set_range_positions(report)
+    if event_id is not None:
+        report['event_sequence'] = event_sequence(report, bundles, event_id)
+    return report
 
 
 def main(argv=None):
@@ -214,6 +230,7 @@ def main(argv=None):
     parser.add_argument('--symbols', nargs='+', required=True)
     for option in ('start', 'end', 'as-of'):
         parser.add_argument('--' + option, required=True)
+    parser.add_argument('--event-id', help='First-saved event ID from the unpruned event study for this catalog')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--max-runs', type=int, default=50)
     parser.add_argument('--max-mib', type=int, default=256)
@@ -221,7 +238,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         report = build(args.root, args.calendar, args.market, args.symbols, args.start, args.end, args.as_of,
-                       gap_evidence=args.gap_evidence, max_runs=args.max_runs, max_mib=args.max_mib, max_rows=args.max_rows)
+                       event_id=args.event_id, gap_evidence=args.gap_evidence,
+                       max_runs=args.max_runs, max_mib=args.max_mib, max_rows=args.max_rows)
         save_report(report, args.output, args.root)
     except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
         parser.exit(2, f'{parser.prog}: {exc}\n')
