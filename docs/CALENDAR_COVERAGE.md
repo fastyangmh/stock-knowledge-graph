@@ -15,6 +15,8 @@ uv run --locked python -m local.calendar_coverage \
   --output local/private/calendar-reports/coverage-001.json
 ```
 
+未來的分析截止時間會被拒絕。同股同日有相同首次保存時間時，若兩份原始行情事實相異，命令會報錯並保留先前輸出。
+
 每次先稽核整個 `--root` 及其 latest 指標，只取截止時已完成的研究版本。私有檔案不接受 symlink。把報告放在研究輸入目錄外，重跑相同內容可沿用同一路徑，變更條件時使用新檔名。遭遇雜湊錯誤、無效契約或超額等錯誤時 CLI 以非零結束，保留舊檔。日曆未涵蓋、研究範圍不足等有效診斷可產生報告，exit 0 本身不證明行情連續。
 
 ## 日曆輸入

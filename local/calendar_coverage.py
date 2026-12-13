@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .bundle_audit import catalog
-from .dates import iso_date, timestamp
+from .dates import analysis_cutoff, iso_date, timestamp
 from .event_study import save_report
 from .research import guarded
 from .research_history import strict_json, validate_symbols
@@ -132,6 +132,7 @@ def research_inputs(root, market, stock_ids, start, end, cutoff, max_runs, byte_
     if summary['counts']['invalid'] or not summary['latest_valid']:
         raise ValueError('invalid research catalog or latest pointer')
     inputs, observations, covered_until, market_witnesses = [], {}, {}, {}
+    first_facts = {}
     for bundle in sorted(bundles.values(), key=lambda b: (timestamp(b.report['completed_at']), b.report['run'])):
         report = bundle.report
         if timestamp(report['completed_at']) > cutoff:
@@ -158,7 +159,13 @@ def research_inputs(root, market, stock_ids, start, end, cutoff, max_runs, byte_
                 observation = {key: fact[key] for key in ('id', 'source_id', 'observed_at', 'recorded_at',
                                                           'recorded_at_status', 'raw_sha256', 'close', 'volume_shares')}
                 observation.update(run=report['run'], captured_at=report['completed_at'])
-                observations.setdefault((fact['stock_id'], day), observation)
+                key = (fact['stock_id'], day)
+                if key not in observations:
+                    observations[key] = observation
+                    first_facts[key] = fact
+                elif (timestamp(observations[key]['captured_at']) == timestamp(report['completed_at'])
+                      and first_facts[key] != fact):
+                    raise ValueError(f"conflicting same-time quote capture for {market} {day} {fact['stock_id']}")
     return inputs, observations, covered_until, market_witnesses
 
 
@@ -192,7 +199,7 @@ def stock_day(status, observation, insufficient_scope):
 
 def build(root, calendar, market, symbols, start, end, as_of, *, max_runs=50, max_mib=256, max_rows=MAX_ROWS):
     stock_ids = validate_symbols(symbols)
-    first, last, cutoff = iso_date(start), iso_date(end), timestamp(as_of)
+    first, last, cutoff = iso_date(start), iso_date(end), analysis_cutoff(as_of)
     day_count = (last - first).days + 1
     if not 1 <= max_mib <= 4096 or not 1 <= max_rows <= MAX_ROWS:
         raise ValueError('invalid coverage budget')
