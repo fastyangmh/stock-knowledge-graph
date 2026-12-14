@@ -6,12 +6,10 @@ from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from .dates import timestamp
+from .fsc_news import fsc_articles, fsc_news_path
 from .official_adapter import report_date
 from .offline_receipt import csv_records, verified_capture
 
-NEWS = {11546: 'twse_news_11546'}
-CATALOGS = {sid: number for number, sid in NEWS.items()}
-NEWS_IDS = frozenset((*CATALOGS, *map(str, NEWS)))
 VERSION = 'official-news-index-2'
 URL_TRIM = ''.join(map(chr, range(33)))
 
@@ -45,11 +43,20 @@ def twse_articles(body, received):
         raise ValueError('empty 11546 index')
 
 
+FEEDS = {
+    11546: ('twse_news_11546', 'csv', twse_articles),
+    6040: ('fsc_news_6040', 'xml', fsc_articles),
+}
+NEWS = {number: sid for number, (sid, _, _) in FEEDS.items()}
+CATALOGS = {sid: number for number, sid in NEWS.items()}
+NEWS_IDS = frozenset((*CATALOGS, *map(str, NEWS)))
+
+
 def project(manifest, body, dataset):
-    sid = NEWS[dataset]
-    source, entry = verified_capture(sid, dataset, manifest, body)
+    sid, fmt, parse = FEEDS[dataset]
+    source, entry = verified_capture(sid, dataset, manifest, body, expected_format=fmt)
     received = timestamp(entry['received_at'])
-    articles = list(twse_articles(body, received))
+    articles = list(parse(body, received))
     provenance = dict(source_id=sid, provider=source['provider'], url=source['dataset_url'],
                       license_type='OGDL-1.0', license_url=source['license_url'], attribution=source['attribution'],
                       usage=source['usage'], permitted_use=source['permitted_use'])
@@ -83,6 +90,7 @@ def news_url(value):
             segments.append(value)
     path = '/' + '/'.join(segments).strip('/')
     return ((host == 'data.gov.tw' and path in {f'/dataset/{number}' for number in NEWS})
+            or (host == 'www.fsc.gov.tw' and fsc_news_path(path, parts.query))
             or (host == 'www.twse.com.tw' and path in {'/news/newsList', '/zh/about/news/news/content.html'})
             or (host == 'openapi.twse.com.tw' and path == '/v1/news/newsList'))
 
