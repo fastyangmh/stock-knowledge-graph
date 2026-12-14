@@ -234,10 +234,26 @@ def check_financial_origins(incoming, data, *, collect=False):
             incoming[key] = sid
 
 
+def validate_source_receipts(metadata):
+    """Require well-formed original-file references before appending to the ledger."""
+    receipts = metadata.get('source_snapshots', [])
+    if not isinstance(receipts, list):
+        raise ValueError('source_snapshots must be a list')
+    for entry in receipts:
+        if not isinstance(entry, dict):
+            raise ValueError('source_snapshots entries must be objects')
+        if 'bytes' in entry and (type(entry['bytes']) is not int or entry['bytes'] < 0):
+            raise ValueError('source_snapshots bytes must be a nonnegative integer')
+        digest = entry.get('sha256')
+        if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+            raise ValueError('source_snapshots requires a lowercase SHA256 per receipt')
+
+
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
     """Append one immutable snapshot under a savepoint; caller commits."""
     quality = validate_payload(payload)
     validate_monthly_versions(payload)
+    validate_source_receipts(payload['metadata'])
     recorded = utc_now()
     if timestamp(quality["observed_at"]) > timestamp(recorded):
         raise ValueError("observation timestamp is in the future")

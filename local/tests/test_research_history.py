@@ -121,3 +121,31 @@ class HistoryTests(unittest.TestCase):
     def test_history_remains_caller_transactional(self):
         self.conn.execute('BEGIN');self.register(payload());self.conn.rollback()
         self.assertEqual(self.conn.execute("SELECT count(*) FROM sqlite_master WHERE name='research_snapshots'").fetchone()[0],0)
+
+    def test_invalid_source_receipt_does_not_append_a_snapshot(self):
+        self.register(payload())
+        previous = self.read()
+        good = {'sha256': 'a' * 64, 'bytes': 1}
+        malformed = [None, {}, 'raw', [None], [good, {}], [good, 'raw']]
+        malformed.extend([good, dict(good, sha256=value)]
+                         for value in (None, True, '0' * 63, 'A' * 64, 'g' * 64, 'a' * 64 + '\n'))
+        malformed.extend([good, dict(good, bytes=size)] for size in (None, False, True, -1, 1.0, '1'))
+        for receipts in malformed:
+            with self.subTest(receipts=receipts):
+                data = payload(T2, 1500)
+                data['metadata']['source_snapshots'] = receipts
+                with self.assertRaisesRegex(ValueError, 'source_snapshots'):
+                    self.register(data, T2)
+                self.assertEqual(self.read(), previous)
+        self.assertEqual(self.conn.execute('SELECT count(*) FROM research_snapshots').fetchone()[0], 1)
+
+    def test_optional_source_receipts_and_sizes_remain_replayable(self):
+        self.register(payload())
+        for receipts in ([], [{'sha256': 'a' * 64}], [{'sha256': 'b' * 64, 'bytes': 0}]):
+            with self.subTest(receipts=receipts):
+                data = payload(T2, 1500)
+                data['metadata']['source_snapshots'] = receipts
+                self.assertTrue(self.register(data, T2)['inserted'])
+                self.assertFalse(self.register(data, T3)['inserted'])
+                _, history = self.read()
+                self.assertIn(data['metadata'], [s['metadata'] for s in history['snapshots']])
