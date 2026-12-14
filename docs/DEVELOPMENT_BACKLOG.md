@@ -106,6 +106,7 @@
 ### P1-05｜重大訊息、新聞與產業證據
 
 [M3-06 每日重大訊息](../.scratch/m3-evidence-sources/issues/06-announcements.md) 已驗兩市單日普通公告與上櫃局部獨立對照。
+[M3-13 晚到舊檔回歸](../.scratch/m3-evidence-sources/issues/13-backfill-regression.md) 已分開核對可重播內容與每次輸出的時間。
 [M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 追蹤其他獨立查驗、真實多股與修訂。
 
 **工作：** 優先官方可用公告／合法RSS等介面；逐來源區分可存欄位、全文、摘要、Embedding及公開顯示的範圍。保留穩定ID、來源、時間、版本及多股票對應。
