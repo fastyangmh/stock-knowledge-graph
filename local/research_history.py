@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from .quarterly_observations import check_same_observation, missing_cells, quarterly_receipt
+from .announcement_evidence import (ANNOUNCEMENT_SOURCES, AnnouncementObservations,
+                                    announcement_receipt, announcement_records, document_rank, notice_identity)
 from .chip_evidence import CHIP_SOURCES, chip_receipt
 from .dates import iso_date, timestamp
 from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
@@ -23,6 +25,7 @@ from .monthly_policy import has_monthly_source, validate_monthly_versions
 from .source_revisions import (RevisionTarget, activation, observation_rank, observed_records,
                                record_available_at, record_key, revision_entry, validate_envelope)
 
+FALLBACK_SOURCES = CHIP_SOURCES + ANNOUNCEMENT_SOURCES
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_REPLAY_SNAPSHOTS = 5000
 MAX_REPLAY_BYTES = 128 * 1024 * 1024
@@ -170,6 +173,8 @@ def matches_reobserved_revision(payload, prior, prior_bytes):
     """Only a revision notice may repeat with a different observation clock."""
     if 'source_revision' not in payload or prior.get('source_revision') != payload['source_revision']:
         return False
+    if payload['source_revision']['source_id'] in ANNOUNCEMENT_SOURCES:
+        return notice_identity(payload) == notice_identity(prior)
     metadata = {**payload["metadata"], "observed_at": prior["metadata"]["observed_at"]}
     return canonical({**payload, "metadata": metadata}) == prior_bytes
 
@@ -179,9 +184,12 @@ def compatible_stock(first, second):
     if canonical(first) == canonical(second):
         return first
     identity = {'stock_id', 'ticker', 'market', 'name'}
-    if (first.get('source_id') in CHIP_SOURCES and second.get('source_id') in CHIP_SOURCES
+    if (first.get('source_id') in FALLBACK_SOURCES and second.get('source_id') in FALLBACK_SOURCES
             and first['source_id'] != second['source_id'] and all(first[k] == second[k] for k in identity)):
         return min((first, second), key=lambda row: row['source_id'])
+    if (first.get('source_id') in ANNOUNCEMENT_SOURCES and first['source_id'] == second.get('source_id')
+            and first['raw_sha256'] == second['raw_sha256'] and all(first[k] == second[k] for k in identity)):
+        return min((first, second), key=lambda row: (row['row_number'], row['source_column']))
     compact, company = sorted((first, second), key=len)
     if (set(compact) == identity
             and company.get('source_id') in COMPANY_SOURCES
@@ -223,7 +231,7 @@ def check_monthly_observation(incoming, prior, observed, prior_observed):
         elif not same_time:
             continue
         if group == 'stock':
-            if row.get('source_id') not in CHIP_SOURCES and current.get('source_id') not in CHIP_SOURCES:
+            if row.get('source_id') not in FALLBACK_SOURCES and current.get('source_id') not in FALLBACK_SOURCES:
                 compatible_stock(row, current)
         elif canonical(row) != canonical(current):
             raise ValueError('conflicting same-time revision of monthly revenue')
@@ -255,8 +263,8 @@ def validate_source_receipts(metadata):
             raise ValueError('source_snapshots requires a lowercase SHA256 per receipt')
 
 
-def observation_receipt(payload):
-    return chip_receipt(payload) or quarterly_receipt(payload)
+def observation_receipt(payload, conn):
+    return announcement_receipt(payload, conn) or chip_receipt(payload) or quarterly_receipt(payload)
 
 
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
@@ -268,14 +276,22 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
     if timestamp(quality["observed_at"]) > timestamp(recorded):
         raise ValueError("observation timestamp is in the future")
     reviewed = payload['metadata'].get('reviewed_at')
-    receipt = observation_receipt(payload)
-    if receipt and reviewed and timestamp(reviewed) > timestamp(recorded):
-        raise ValueError('quarterly review timestamp is in the future')
     body = canonical(payload)
     checksum = hashlib.sha256(body).hexdigest()
     conn.execute("SAVEPOINT research_observation")
     try:
         conn.execute(TABLE)
+        sizes = conn.execute("SELECT length(CAST(payload_json AS BLOB)) FROM research_snapshots LIMIT ?",
+                             (MAX_REPLAY_SNAPSHOTS + 1,))
+        read_bytes = count = 0
+        for count, (size,) in enumerate(sizes, 1):
+            read_bytes += size
+            if count > MAX_REPLAY_SNAPSHOTS or size > MAX_INPUT_BYTES or read_bytes > MAX_REPLAY_BYTES:
+                raise ValueError('normalization ledger inspection budget exceeded')
+
+        receipt = observation_receipt(payload, conn)
+        if receipt and reviewed and timestamp(reviewed) > timestamp(recorded):
+            raise ValueError('quarterly review timestamp is in the future')
         conn.execute("CREATE INDEX IF NOT EXISTS idx_research_recorded ON research_snapshots(recorded_at, observed_at)")
         # Unit migrations use a new ledger. Never rewrite observation times to
         # make revised definitions win the old ledger's same-time conflict rule.
@@ -293,14 +309,10 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
             raise ValueError('explicit migration requires --enable-source-revisions')
         target = RevisionTarget(payload) if 'source_revision' in payload else None
         old = None
-        sizes = conn.execute("SELECT length(CAST(payload_json AS BLOB)) FROM research_snapshots LIMIT ?",
-                             (MAX_REPLAY_SNAPSHOTS + 1,))
-        read_bytes = count = 0
-        for count, (size,) in enumerate(sizes, 1):
-            read_bytes += size
-            if count > MAX_REPLAY_SNAPSHOTS or size > MAX_INPUT_BYTES or read_bytes > MAX_REPLAY_BYTES:
-                raise ValueError('normalization ledger inspection budget exceeded')
-
+        postings = None
+        if announcement_records(payload):
+            postings = AnnouncementObservations()
+            postings.check(payload)
         incoming = None
         has_monthly = has_monthly_source(payload)
         origins = {}
@@ -315,17 +327,20 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                 missing_only.difference_update((r['source_id'], r['stock_id'], r['period_end'])
                                                for r in prior.get('financial_metrics', []))
             if receipt and observed == quality['observed_at']:
-                prior_receipt = observation_receipt(prior)
+                prior_receipt = observation_receipt(prior, conn)
                 if prior_receipt and receipt[0] == prior_receipt[0]:
                     if receipt[1] != prior_receipt[1]:
                         raise ValueError('conflicting same-time revision of raw snapshot')
                     check_same_observation(payload, prior)
-                elif (receipt[0][0] in CHIP_SOURCES and prior_receipt
-                      and prior_receipt[0][0] in CHIP_SOURCES):
+                if (prior_receipt and receipt[0][0] in FALLBACK_SOURCES
+                        and prior_receipt[0][0] in FALLBACK_SOURCES
+                        and 'source_revision' not in prior and target is None):
                     identities = {row['stock_id']: row for row in prior['stocks']}
                     for stock in payload['stocks']:
                         if stock['stock_id'] in identities:
                             compatible_stock(stock, identities[stock['stock_id']])
+            if postings and announcement_records(prior):
+                postings.check(prior)
             if migrating or target or checksum == sha:
                 if (hashlib.sha256(prior_bytes).hexdigest() != sha or validate_payload(prior)['observed_at'] != observed
                         or not timestamp(observed) <= timestamp(registered) <= timestamp(recorded)
@@ -336,7 +351,7 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
             elif target and matches_reobserved_revision(payload, prior, prior_bytes):
                 old = sha, registered, validate_payload(prior)
             if target and old is None:
-                target.inspect(sha, observed, prior, timestamp(recorded))
+                target.inspect(sha, observed, registered, prior, timestamp(recorded))
             previous = source_definitions(prior)
             if any(definitions[key] != previous[key] for key in definitions.keys() & previous.keys()):
                 raise ValueError('normalization version changed; use a separate ledger and output root')
@@ -396,6 +411,7 @@ notices control corrections, withdrawals and republications of managed records.
     selected = {group: {} for group in GROUPS}
     ranks, warnings = {}, set()
     raw_receipts = {}
+    announcements = AnnouncementObservations()
     pending_revisions = []
     candidates = {}
     used_ids = set()
@@ -425,7 +441,8 @@ notices control corrections, withdrawals and republications of managed records.
         quality = validate_payload(payload)
         if quality["observed_at"] != observed_at:
             raise ValueError("snapshot timestamp differs from payload")
-        receipt = observation_receipt(payload)
+        receipt = observation_receipt(payload, conn)
+        announcements.check(payload)
         reviewed = payload['metadata'].get('reviewed_at')
         if receipt and reviewed and timestamp(reviewed) > cutoff:
             continue
@@ -469,9 +486,11 @@ notices control corrections, withdrawals and republications of managed records.
             keep("sources", source["source_id"], source, observed)
         for stock in payload["stocks"]:
             if stock["stock_id"] in relevant:
-                # A daily trading row only supplies a fallback identity.
-                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') not in CHIP_SOURCES, observed))
+                # Daily reports only supply fallback identities.
+                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') not in FALLBACK_SOURCES, observed))
+        locators = announcement_records(payload)
         for doc in payload.get("documents", []):
+            locator = locators.get(doc["document_id"])
             links = set(doc.get("stock_ids", [])) & stock_ids
             if not links and doc["document_id"] not in selected["documents"]:
                 continue
@@ -484,7 +503,7 @@ notices control corrections, withdrawals and republications of managed records.
             item["input_snapshot_sha256"] = checksum
             item["registered_at"] = recorded_at
             # Provenance differences between repeated observations are not fact conflicts.
-            rank = (observed, available)
+            rank = document_rank(locator, observed, available, recorded)
             keep("documents", doc["document_id"], item, rank, {**doc, "stock_ids": sorted(links)})
         for group in ("financial_metrics", "chip_metrics"):
             for metric in observed_records(group, payload):
@@ -512,6 +531,11 @@ notices control corrections, withdrawals and republications of managed records.
         used_ids.add(entry['snapshot_sha256'])
         revisions.append(entry)
         source = entry['notice']['source_id']
+        if source in ANNOUNCEMENT_SOURCES:
+            # An already observed posting becomes evidence for the original ID.
+            notification = candidates[entry['snapshot_sha256']]['revision_payload']
+            posting_id, = announcement_records(notification)
+            selected['documents'].pop(posting_id, None)
         old = selected[group].pop(key, None)
         if old and old['source_id'] != source:
             raise ValueError('conflicting source for managed revision target')

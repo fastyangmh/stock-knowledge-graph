@@ -1,5 +1,7 @@
 """Read a bounded, single-resource capture from a reviewed offline CSV dataset."""
+import csv
 import hashlib
+import io
 import os
 import tempfile
 from pathlib import Path
@@ -54,6 +56,14 @@ def verified_capture(source_id, catalog_id, manifest, body):
             or hashlib.sha256(body).hexdigest() != entry['sha256']):
         raise ValueError(f'{catalog_id} checksum or byte count mismatch')
     return source, entry
+
+
+def csv_records(body, catalog_id):
+    reader = csv.reader(io.StringIO(body.decode('utf-8-sig'), newline=''), strict=True)
+    try:
+        yield from reader
+    except csv.Error as exc:
+        raise ValueError(f'{catalog_id} malformed CSV near line {reader.line_num}') from exc
 
 
 def normalized_destination(output, manifest):

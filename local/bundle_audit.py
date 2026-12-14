@@ -15,7 +15,7 @@ import re
 import tempfile
 
 from .alerts import validate as validate_alert, policy
-from .chip_evidence import audit_chip_facts, chip_node, chip_snapshot
+from .daily_audit import DAILY_DIRS, audit_daily, daily_node, daily_snapshot
 from .dates import timestamp
 from .quarterly_observations import cashflow_snapshot
 from .research_history import canonical, strict_json, MAX_INPUT_BYTES
@@ -85,7 +85,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         if path.is_file():
             relative = path.relative_to(bundle).as_posix()
             _require(relative in expected or relative in ("alerts.json", "research-facts.json") or
-                     re.fullmatch(r"(?:revisions|revision_parents|chips)/[a-f0-9]{64}\.json", relative) or
+                     re.fullmatch(r"(?:revisions|revision_parents|chips|announcements)/[a-f0-9]{64}\.json", relative) or
                      re.fullmatch(r"data/stocks/[A-Za-z0-9_.-]+/graph\.json", relative), "unexpected_bundle_file")
             if relative != "graph.db":
                 _require(path.stat().st_size <= MAX_INPUT_BYTES, "json_size_budget_exceeded")
@@ -176,8 +176,8 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
     else:
         _require("alerts.json" not in captured and all("research_alerts" not in g for g in graphs.values()), "unlisted_alerts")
     facts = None
-    visible_chip_source = chip_snapshot(manifest) or any(
-        chip_node(node) for g in graphs.values() for node in g['nodes'])
+    visible_daily_source = daily_snapshot(manifest) or any(
+        daily_node(node) for g in graphs.values() for node in g['nodes'])
     parent_evidence = "not_applicable"
     if "research_facts" in report:
         index = report["research_facts"]
@@ -220,14 +220,14 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
             if any("revision_payload" in item for item in archived):
                 parent_evidence = "unavailable_legacy"
         validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
-        _require(not visible_chip_source or any(chip_snapshot(s) for s in snapshots), 'chip_facts_missing')
-        audit_chip_facts(report, facts, captured, digests, graphs, manifest)
+        _require(not visible_daily_source or any(daily_snapshot(s) for s in snapshots), 'daily_chip_or_announcement_facts_missing')
+        audit_daily(report, facts, captured, digests, graphs, manifest)
     else:
         _require("research-facts.json" not in captured, "unlisted_facts")
-        _require(not any(p.startswith('chips/') for p in captured)
-                 and not any(chip_snapshot(s) for s in report['quality'].get('snapshots', []))
-                 and not visible_chip_source,
-                 'chip_facts_missing')
+        _require(not any(p.startswith(DAILY_DIRS) for p in captured)
+                 and not any(daily_snapshot(s) for s in report['quality'].get('snapshots', []))
+                 and not visible_daily_source,
+                 'daily_chip_or_announcement_facts_missing')
         _require(not cashflow_snapshot(manifest)
                  and not any(cashflow_snapshot(s) for s in report['quality'].get('snapshots', []))
                  and not any(cashflow_snapshot({'sources': graph['nodes']}) for graph in graphs.values()),

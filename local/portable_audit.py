@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import sqlite3
 
+from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
 from .offline_receipt import response_name
@@ -41,6 +42,9 @@ def read_database(path):
         conn.close()
         raise ValueError("archived SQLite integrity check failed")
     return conn
+
+
+OFFLINE_CATALOGS = {**CATALOG_IDS, **ANNOUNCEMENTS}
 
 
 class References:
@@ -96,9 +100,9 @@ def ledger_sources(root, conn, refs):
         payload = strict_json(body)
         owner = f"ledger.db#{sha}"
         meta = payload["metadata"]
-        if chip_receipt(payload):
+        if chip_receipt(payload) or announcement_receipt(payload, conn):
             source, = meta["source_snapshots"]
-            refs.require_capture(owner, meta, response_name(CATALOG_IDS[source["dataset_id"]]))
+            refs.require_capture(owner, meta, response_name(OFFLINE_CATALOGS[source["dataset_id"]]))
         else:
             for entry in meta.get("source_snapshots", []):
                 refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))
@@ -246,6 +250,10 @@ def check_bundle(root, bundle, conn, snapshots, refs):
     if digest(canonical(original)) != sha:
         previous, = conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (sha,)).fetchone()
         body = previous.encode()
+        if announcement_receipt(original, conn):
+            meta = original['metadata']
+            source, = meta['source_snapshots']
+            refs.require_capture(owner, meta, response_name(OFFLINE_CATALOGS[source['dataset_id']]))
         if registered["inserted"] or not matches_reobserved_revision(original, strict_json(body), body):
             raise ValueError("registered snapshot differs from original input")
     stock_ids = set(report["selection"]["stock_ids"])
