@@ -15,7 +15,7 @@ import re
 import tempfile
 
 from .alerts import validate as validate_alert, policy
-from .chip_evidence import audit_chip_facts, chip_snapshot
+from .chip_evidence import audit_chip_facts, chip_node, chip_snapshot
 from .dates import timestamp
 from .quarterly_observations import cashflow_snapshot
 from .research_history import canonical, strict_json, MAX_INPUT_BYTES
@@ -177,7 +177,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         _require("alerts.json" not in captured and all("research_alerts" not in g for g in graphs.values()), "unlisted_alerts")
     facts = None
     visible_chip_source = chip_snapshot(manifest) or any(
-        chip_snapshot({'sources': g['nodes']}) for g in graphs.values())
+        chip_node(node) for g in graphs.values() for node in g['nodes'])
     parent_evidence = "not_applicable"
     if "research_facts" in report:
         index = report["research_facts"]

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from .quarterly_observations import check_same_observation, missing_cells, quarterly_receipt
-from .chip_evidence import SOURCE as CHIP_SOURCE, chip_receipt
+from .chip_evidence import CHIP_SOURCES, chip_receipt
 from .dates import iso_date, timestamp
 from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
 from .monthly_policy import has_monthly_source, validate_monthly_versions
@@ -175,11 +175,15 @@ def matches_reobserved_revision(payload, prior, prior_bytes):
 
 
 def compatible_stock(first, second):
-    """At a tied observation only an identical compact identity can omit company provenance."""
+    """Choose provenance only after stock identity agrees at a tied observation."""
     if canonical(first) == canonical(second):
         return first
+    identity = {'stock_id', 'ticker', 'market', 'name'}
+    if (first.get('source_id') in CHIP_SOURCES and second.get('source_id') in CHIP_SOURCES
+            and first['source_id'] != second['source_id'] and all(first[k] == second[k] for k in identity)):
+        return min((first, second), key=lambda row: row['source_id'])
     compact, company = sorted((first, second), key=len)
-    if (set(compact) == {'stock_id', 'ticker', 'market', 'name'}
+    if (set(compact) == identity
             and company.get('source_id') in COMPANY_SOURCES
             and all(company.get(k) == v for k, v in compact.items())):
         return company
@@ -219,7 +223,7 @@ def check_monthly_observation(incoming, prior, observed, prior_observed):
         elif not same_time:
             continue
         if group == 'stock':
-            if CHIP_SOURCE not in (row.get('source_id'), current.get('source_id')):
+            if row.get('source_id') not in CHIP_SOURCES and current.get('source_id') not in CHIP_SOURCES:
                 compatible_stock(row, current)
         elif canonical(row) != canonical(current):
             raise ValueError('conflicting same-time revision of monthly revenue')
@@ -316,6 +320,12 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                     if receipt[1] != prior_receipt[1]:
                         raise ValueError('conflicting same-time revision of raw snapshot')
                     check_same_observation(payload, prior)
+                elif (receipt[0][0] in CHIP_SOURCES and prior_receipt
+                      and prior_receipt[0][0] in CHIP_SOURCES):
+                    identities = {row['stock_id']: row for row in prior['stocks']}
+                    for stock in payload['stocks']:
+                        if stock['stock_id'] in identities:
+                            compatible_stock(stock, identities[stock['stock_id']])
             if migrating or target or checksum == sha:
                 if (hashlib.sha256(prior_bytes).hexdigest() != sha or validate_payload(prior)['observed_at'] != observed
                         or not timestamp(observed) <= timestamp(registered) <= timestamp(recorded)
@@ -460,7 +470,7 @@ notices control corrections, withdrawals and republications of managed records.
         for stock in payload["stocks"]:
             if stock["stock_id"] in relevant:
                 # A daily trading row only supplies a fallback identity.
-                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') != CHIP_SOURCE, observed))
+                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') not in CHIP_SOURCES, observed))
         for doc in payload.get("documents", []):
             links = set(doc.get("stock_ids", [])) & stock_ids
             if not links and doc["document_id"] not in selected["documents"]:
