@@ -220,11 +220,15 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
             _require(not parent_files, "unlisted_revision_parent_evidence")
             if any("revision_payload" in item for item in archived):
                 parent_evidence = "unavailable_legacy"
-        validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
+        market_items = validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
+        if "market_notices" in facts:
+            from .market_notices import audit_bundle_prices
+            audit_bundle_prices(market_items, facts["scope"]["market"]["trade_date"], report, graphs, alerts)
         _require(not visible_daily_source or any(daily_snapshot(s) for s in snapshots), 'daily_chip_or_announcement_facts_missing')
         audit_daily(report, facts, captured, digests, graphs, manifest)
     else:
         _require("research-facts.json" not in captured, "unlisted_facts")
+        _require("market_observation_policy" not in report["quality"], "market_notice_facts_missing")
         _require(not any(p.startswith(DAILY_DIRS) for p in captured)
                  and not any(daily_snapshot(s) for s in report['quality'].get('snapshots', []))
                  and not visible_daily_source,
@@ -238,6 +242,13 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
                  not report.get('quality', {}).get('source_revisions') and
                  not any('revision_payload' in s or 'revision_path' in s
                          for s in report['quality'].get('snapshots', [])), 'revision_facts_missing')
+    if not facts or "market_notices" not in facts:
+        _require("market_notices" not in report["quality"] and
+                 not any("notice_sha256" in row for alert in (alerts or {}).get("stocks", {}).values()
+                         for check in alert["categories"]["price_volume"] for row in check["evidence"]) and
+                 not any("notice_sha256" in row for row in report.get("market_observations", []))
+                 and not any("notice_sha256" in n for graph in graphs.values() for n in graph["nodes"]),
+                 "market_notice_facts_missing")
     audit_news(report['quality'], facts, captured, digests, graphs, manifest)
     return Bundle(report, digests["report.json"], manifest, graphs, data_files,
                   alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence)

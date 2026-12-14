@@ -240,8 +240,18 @@ def news_paths(quality):
     return {archive_path(s['sha256']): s['sha256'] for s in quality['snapshots'] if news_snapshot(s)}
 
 
-def exclude_news_references(graphs, manifest, facts, hashes):
+def check_notice_evidence(entries, hashes):
+    for entry in entries:
+        notice = entry["notice"]
+        if (notice["evidence_sha256"] in hashes or notice["target_raw_sha256"] in hashes
+                or notice["replacement_raw_sha256"] in hashes
+                or news_reference(notice.get("replacement_unit_review", {}), hashes)):
+            raise ValueError("news cannot support a market notice")
 
+
+def exclude_news_references(graphs, manifest, facts, hashes):
+    if facts:
+        check_notice_evidence(facts.get("market_notices", []), hashes)
     evidence = (row for graph in graphs.values()
                 for checks in graph.get('research_alerts', {}).get('categories', {}).values()
                 for check in checks for row in check['evidence'])

@@ -91,6 +91,7 @@ def _market_ref(item):
     record, source = item["record"], item["source"]
     return {"source_id":source["source_id"], "source_url":source.get("dataset_url"),
             "period":record["trade_date"], "observed_at":item["observed_at"],
+            **{k:item[k] for k in ("available_at", "recorded_at", "notice_sha256") if k in item},
             "raw_sha256":item["raw_sha256"], "acquisition":item["acquisition"],
             "raw_snapshot_verified":item["raw_snapshot_verified"],
             "close":record["close"], "volume_shares":record["volume_shares"],
@@ -99,7 +100,27 @@ def _market_ref(item):
             **{key: record[key] for key in (*DEFINITION_KEYS, "field_scopes") if key in record and record.get("normalization_version") is not None}}
 
 
-def _price_checks(items, sid, target, cutoff, config):
+def price_window_limits(trade_date, rules):
+    from datetime import timedelta
+    count = max(rules["volume_window"], 1)+1
+    lower = iso_date(trade_date)-timedelta(days=(count+1)*rules["max_observation_gap_days"])
+    return count, lower
+
+
+def price_window(items, stock_ids, trade_date, rules):
+    """Apply the same date and observation limits for production and audit."""
+    history = {sid: [] for sid in stock_ids}
+    if trade_date:
+        count, lower = price_window_limits(trade_date, rules)
+        for item in items:
+            if iso_date(item["record"]["trade_date"]) >= lower:
+                history["TW:"+item["record"]["symbol"]].append(item)
+        for sid, rows in history.items():
+            history[sid] = sorted(rows, key=lambda item: item["record"]["trade_date"])[-count:]
+    return history
+
+
+def price_checks(items, sid, target, cutoff, config):
     price = _check("price_change", config["price_change_pct"], "abs(100 * (close / previous_observed_close - 1)) >= threshold; value keeps sign", target)
     volume = _check("volume_ratio", config["volume_ratio"], "volume_shares / mean(previous_N_observed_volumes)", target)
     if not target:
@@ -109,7 +130,9 @@ def _price_checks(items, sid, target, cutoff, config):
     for item in items:
         row = item["record"]
         day = iso_date(row["trade_date"])
-        if timestamp(item["observed_at"]) > cutoff or day > iso_date(target):
+        times = [item["observed_at"], *(item[k] for k in ("available_at", "recorded_at", "source_available_at")
+                                       if item.get(k) is not None)]
+        if any(timestamp(when) > cutoff for when in times) or day > iso_date(target):
             continue
         if row["symbol"] != sid[3:] or row["trade_date"] in known:
             raise ValueError("wrong stock or duplicate price date in alert history")
@@ -231,7 +254,7 @@ def evaluate(payload, price_history, stock_ids, known_at, *, trade_date=None, co
         raise ValueError("alert target trade date is after cutoff")
     result = {}
     for sid in sorted(stock_ids):
-        checks = _price_checks(price_history.get(sid, []), sid, trade_date, cutoff, config)
+        checks = price_checks(price_history.get(sid, []), sid, trade_date, cutoff, config)
         checks += _revenue_checks(payload, sid, cutoff, config)
         for check in checks:
             check["id"] = hashlib.sha256(canonical([VERSION, sid, known_at, config, check])).hexdigest()
@@ -273,7 +296,7 @@ def validate(report, sid):
             if not isinstance(evidence, list) or len(evidence) > 253:
                 raise ValueError("invalid alert evidence")
             for row in evidence:
-                for key in ("observed_at", "available_at", "registered_at"):
+                for key in ("observed_at", "available_at", "registered_at", "recorded_at", "source_available_at"):
                     if row.get(key) and timestamp(row[key]) > cutoff:
                         raise ValueError("future alert evidence")
             facts = {k:v for k,v in check.items() if k != "id"}

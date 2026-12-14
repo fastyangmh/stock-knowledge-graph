@@ -81,6 +81,7 @@ class EventIntegrationTests(unittest.TestCase):
         first=self.root/'runs'/self.first['run']
         report=json.loads((first/'report.json').read_text())
         report.pop('research_facts')
+        report['quality'].pop('market_observation_policy', None)  # absent from graph-only releases
         (first/'research-facts.json').unlink()
         (first/'report.json').write_bytes(canonical(report))
         # A later capture of the same revenue trigger cannot replace its legacy baseline.

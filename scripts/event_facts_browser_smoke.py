@@ -38,6 +38,7 @@ async def run(args):
         path = root/'runs'/first['run']
         report = json.loads((path/'report.json').read_bytes())
         report.pop('research_facts')
+        report['quality'].pop('market_observation_policy', None)  # absent from graph-only releases
         (path/'report.json').write_bytes(canonical(report))
         (path/'research-facts.json').unlink()
         mixed = build(root/'runs', ASOF, config=CONFIG, cohort='unpruned_facts')
@@ -91,7 +92,7 @@ async def run(args):
             await context.close()
             await browser.close()
     result = {'passed':not errors, 'checks':checks, 'page_errors':errors,
-        'scope':'Synthetic CSV/SQLite/research/audit reports; real loopback HTTP, native browser fetch. No official financial data or Linux validation.',
+        'scope':'Synthetic CSV/SQLite/research/audit reports; real loopback HTTP, native browser fetch. No official financial data or NAS validation.',
         'python':sys.version, 'finished_at':datetime.now(timezone.utc).isoformat(),
         'commit':subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),
         'source_sha256':{name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in
