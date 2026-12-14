@@ -26,15 +26,19 @@ def guarded_private_path(path) -> Path:
     return private_path(original)
 
 
-@contextmanager
 def exclusive_lock(resource):
+    return resource_lock(resource, shared=False)
+
+
+@contextmanager
+def resource_lock(resource, *, shared):
     import fcntl  # This project targets Linux/NAS, not Windows.
     key = hashlib.sha256(str(Path(resource).resolve()).encode()).hexdigest()
     directory = Path(tempfile.gettempdir()) / f"stock-graph-locks-{os.getuid()}"
     directory.mkdir(mode=0o700, exist_ok=True)
     with (directory/key).open("a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("another process is using this output") from exc
         try:

@@ -19,7 +19,8 @@ uv run --locked python -m local.bundle_audit --root local/private/research-runs
 - 預設最多 **50個研究版本**、全部bundle檔案合計 **256 MiB**；透過 `--max-runs`／`--max-mib` 明確調整。
 - 過量停止，不默默忽略較早版本。未知檔案、symlink、非法路徑、檔案讀取中變動皆拒絕。
 - 毀損版本標記為invalid，不提供其圖譜／比較；可用的其他版本保留。
-- `latest.json`不見或失效時不自行挑另一版冒充最新；`.research-stage-*`只列出殘留數量，不自動清理。
+- `latest.json`不見或失效時不自行挑另一版冒充最新；一般 `.research-stage-*` 只列出殘留數量，不自動清理。
+- [手動更新](MANUAL_UPDATE.md) 的 `.research-stage-manual-<run>` 是提升中的標記。搬入的候選尚未成為最新版時，目錄會驗證標記、前版識別值及候選報告的雜湊，略過該候選。歷史頁的圖譜預覽容量不計入待提升版本，目錄仍限制中斷報告的大小。手動版報告另有 `manual_previous_run`，最新報告的前版必須與指標一致，再往前逐版驗證。若標記過期、失去前版、出現循環或有無法從最新指標回溯的手動版，整個目錄稽核會停止。請以同一工作和計畫重送，無法續跑時核對可信整組備份，保留現場。
 - 稽核exit **0**表示本次檔案一致性檢查通過；exit **1**表示有invalid版本或latest無效。格式／預算錯誤也會失敗。
 
 **這不是數位簽章。** 舊版report沒有外部可信錨點，latest只與本地pointer互相比對；有能力重寫所有檔案和雜湊的人仍可偽造一致內容。此處也不證明來源真實性、公開權利或金融數值正確。讀取防護與鎖不是對惡意本機管理員的完整檔案系統沙箱。
@@ -69,6 +70,6 @@ uv run --locked python -m local.research_compare \
   --before BEFORE_RUN_ID --after AFTER_RUN_ID
 ```
 
-只讀取已驗證版本，輸出JSON到stdout；不覆寫來源。較早版本的known_at晚於較後版本時拒絕；同一截止時間可比較不同版本設定。同版自比不會捏造新事件。若需要保存輸出，請自行導向 `local/private/`，勿提交私有資料到公開Issue。
+涉及手動版時先依預設預算核對整個目錄及版本鏈。只讀取已驗證版本，輸出JSON到stdout；不覆寫來源。較早版本的known_at晚於較後版本時拒絕；同一截止時間可比較不同版本設定。同版自比不會捏造新事件。若需要保存輸出，請自行導向 `local/private/`，勿提交私有資料到公開Issue。
 
 比較兩個已保存版本時，可加 `--price-review` 逐股查核收盤價與已知的區間公司行為。原件格式及覆蓋限制見[未還原價格與公司行為](PRICE_ACTION_REVIEW.md)。

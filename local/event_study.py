@@ -25,7 +25,7 @@ from .preview import server_from_files
 from .research import guarded
 from .research_compare import CONFIG_KEYS
 from .research_history import canonical, strict_json
-from .safety import exclusive_lock
+from .safety import exclusive_lock, resource_lock
 
 VERSION = "event-study-1.0"
 FACTS_VERSION = "event-study-2.0"
@@ -379,7 +379,8 @@ def build(root, analysis_at, *, config=None, max_runs=50, max_mib=256, cohort=No
         raise ValueError("invalid catalog size budget")
     policy(config)
     analysis_cutoff(analysis_at)
-    summary, bundles = catalog(root, max_runs=max_runs, max_bytes=max_mib*1024*1024)
+    with resource_lock(guarded(root)/"latest.json", shared=True):
+        summary, bundles = catalog(root, max_runs=max_runs, max_bytes=max_mib*1024*1024)
     if summary["counts"]["invalid"] or not summary["latest_valid"]:
         raise ValueError("invalid catalog/latest; do not silently omit invalid events")
     return analyze(list(bundles.values()), analysis_at, config, cohort=cohort)
