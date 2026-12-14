@@ -162,6 +162,14 @@ def validate_payload(payload: dict) -> dict:
             "counts": {group: len(payload.get(group, [])) for group in GROUPS}, "warnings": warnings}
 
 
+def matches_reobserved_revision(payload, prior, prior_bytes):
+    """Only a revision notice may repeat with a different observation clock."""
+    if 'source_revision' not in payload or prior.get('source_revision') != payload['source_revision']:
+        return False
+    metadata = {**payload["metadata"], "observed_at": prior["metadata"]["observed_at"]}
+    return canonical({**payload, "metadata": metadata}) == prior_bytes
+
+
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
     """Append one immutable snapshot under a savepoint; caller commits."""
     quality = validate_payload(payload)
@@ -205,12 +213,8 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                     raise ValueError('invalid prior snapshot during source revision validation')
             if sha == checksum:
                 old = sha, registered, validate_payload(prior)
-            elif target and prior.get('source_revision') == payload['source_revision']:
-                # The operator may observe the same notice and original bytes a second time.
-                # Match every piece of evidence and every replacement field except that later clock.
-                comparison = {**payload, "metadata": {**payload["metadata"], "observed_at": prior["metadata"]["observed_at"]}}
-                if canonical(comparison) == prior_bytes:
-                    old = sha, registered, validate_payload(prior)
+            elif target and matches_reobserved_revision(payload, prior, prior_bytes):
+                old = sha, registered, validate_payload(prior)
             if target and old is None:
                 target.inspect(sha, observed, prior, timestamp(recorded))
             if prior['metadata'].get('normalization_version') != version:

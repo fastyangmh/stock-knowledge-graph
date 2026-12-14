@@ -334,3 +334,20 @@ class SourceRevisionTests(unittest.TestCase):
         path.write_text(json.dumps(report))
         with self.assertRaisesRegex(ValueError, "revision_parent"):
             audit_bundle(self.runs, self.original["run"])
+
+    def test_archive_replays_reobserved_notice_and_preserves_each_original_input(self):
+        from local.portable_backup import main
+        notice = self.notice(self.original)
+        source = self.root / 'input.json'
+        source.rename(self.root / 'base.json')
+        self.submit(notice, enable_source_revisions=True)
+        source.rename(self.root / 'first.json')
+        notice['metadata']['observed_at'] = T2
+        self.submit(notice)
+        bundle = self.root / 'backup'
+        main(['create', '--ledger', str(self.root / 'history.db'), '--runs', str(self.runs),
+              '--input', str(self.root / 'base.json'), '--input', str(self.root / 'first.json'),
+              '--input', str(source), '--output', str(bundle)])
+        main(['verify', '--bundle', str(bundle)])
+        for name in ('base.json', 'first.json', 'input.json'):
+            self.assertEqual((self.root / name).read_bytes(), (bundle / 'payload/inputs' / name).read_bytes())
