@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .financial_definitions import MONTHLY_SOURCES, MONTHLY_VERSION as VERSION, financial_definition
 from .monthly_policy import monthly_scale, validate_references
+from .news_index import news_reference
 from .research_history import strict_json
 from .safety import guarded_private_path
 
@@ -43,6 +44,8 @@ def apply_unit_evidence(payload, evidence_path):
             raise ValueError('unsupported financial unit definition')
         references = d.get('references')
         validate_references(references, d['raw_snapshot_sha256'])
+        if news_reference(d):
+            raise ValueError('news cannot support monthly unit conversion')
         for reference in references:
             relative = Path(reference['path'])
             target = guarded_private_path(path.parent/relative)

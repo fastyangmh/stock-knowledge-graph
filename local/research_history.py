@@ -273,6 +273,12 @@ def observation_receipt(payload, conn):
 
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
     """Append one immutable snapshot under a savepoint; caller commits."""
+    result, _ = record_snapshot_with_news_hashes(conn, payload, enable_source_revisions=enable_source_revisions)
+    return result
+
+
+def record_snapshot_with_news_hashes(conn, payload, *, enable_source_revisions=False):
+    """Keep ledger-wide evidence checks separate from the as-of report metadata."""
     quality = validate_payload(payload)
     validate_monthly_versions(payload)
     validate_source_receipts(payload['metadata'])
@@ -399,7 +405,7 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
         conn.execute("RELEASE research_observation")
         raise
     return {"sha256": checksum, "recorded_at": recorded, "observed_at": quality["observed_at"],
-            "inserted": old is None, "quality": quality}
+            "inserted": old is None, "quality": quality}, news.news_hashes()
 
 
 def replay(conn: sqlite3.Connection, stock_ids: set[str], known_at: str) -> tuple[dict, dict]:

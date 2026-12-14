@@ -8,7 +8,7 @@ import sqlite3
 from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
-from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, exclude_news_references, news_reference, validate_news
+from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, check_market_evidence, exclude_news_references, validate_news
 from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
 from .dates import analysis_cutoff, timestamp
@@ -216,8 +216,7 @@ def price_sources(root, refs, observations, news_hashes):
             refs.require_file("prices.db", "raw_sha256", sha, {"price_snapshot"}, path=f"prices/{source}/{sha}.csv")
             record = strict_json(text.encode())
             provenance = strict_json(source_json.encode())
-            if sha in news_hashes or news_reference(record, news_hashes) or news_reference(provenance, news_hashes):
-                raise ValueError('news cannot support a market observation')
+            check_market_evidence(record, provenance, sha, news_hashes)
             key = observation_key(source, market, symbol, trade_date, observed, sha, record, provenance, acquisition)
             if key not in observations:
                 raise ValueError("price observation lacks matching receipt or legacy report")
