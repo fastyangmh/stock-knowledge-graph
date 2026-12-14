@@ -57,7 +57,8 @@
 
 ### P0-03｜復原與備份
 
-[M5-02 整組封存及還原](../.scratch/m5-private-operations/issues/02-restore.md) 已在 WSL2 ext4 完成工程演練。獨立媒體、NAS 與斷電持久性未驗。
+[M5-02 整組封存及還原](../.scratch/m5-private-operations/issues/02-restore.md) 已在 WSL2 ext4 完成工程演練。
+[M5-05 來源收據](../.scratch/m5-private-operations/issues/05-receipts.md) 已驗新登錄的雜湊及大小格式。獨立媒體、NAS 與斷電持久性未驗。
 
 **工作：** 在實際Linux／NAS驗證backup/create/verify/restore，並覆蓋原始CSV、ledger、研究bundle與設定的獨立備份。DB備份不包含所有外部證據。
 

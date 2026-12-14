@@ -528,3 +528,15 @@ class FinancialUnitsTests(unittest.TestCase):
                 else:
                     doc['document_id'] = doc['document_id'].replace('2026-10', '2026-09')
                 self.assert_registration_rejected(data, 'monthly document', known_at=first.report['known_at'])
+
+    def test_missing_company_receipt_hash_preserves_the_last_restorable_run(self):
+        first = research(self.root, self.normalize_quarter(), '2330')
+        pointer = (self.root / 'runs/latest.json').read_bytes()
+        path = self.normalize()
+        data = json.loads(path.read_bytes())
+        company = next(r for r in data['metadata']['source_snapshots'] if r['dataset_id'] == 'twse_companies')
+        del company['sha256']
+        self.assert_registration_rejected(data, 'source_snapshots', known_at=first.report['known_at'])
+        self.assertEqual((self.root / 'runs/latest.json').read_bytes(), pointer)
+        self.assertEqual(audit_bundle(self.root / 'runs', first.report['run']).facts, first.facts)
+        self.assertEqual(len(research(self.root, path, '2330').facts['facts']), 4)
