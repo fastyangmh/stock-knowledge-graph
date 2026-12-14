@@ -15,7 +15,7 @@
 
 | ID | 項目 | 狀態 | 主要相依／負責角色 |
 | --- | --- | --- | --- |
-| P0-01 | Python 3.11鎖定環境與真實模型重現 | 待驗收 | 開發者；可用套件／模型網路或已校驗快取 |
+| P0-01 | Python 3.11鎖定環境與真實模型重現 | WSL2 Linux 鎖定環境與真實模型已驗 | 開發者；可用套件／模型網路或已校驗快取 |
 | P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜、歷史與事件頁本輪已驗 | 開發／前端；P0-01可平行 |
 | P0-03 | SQLite、原始快照與NAS復原演練 | 待驗收 | 維運；既有backup工具 |
 | P1-01 | 官方端點全檔下載與欄位契約 | 兩市核准來源已驗 | 資料工程；不依賴指數名單 |
@@ -41,7 +41,7 @@
 
 ### P0-01｜目標環境、依賴與真實模型
 
-[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。[M1-02 固定模型快取](../.scratch/private-research-ready/issues/02-real-model-cache.md) 已通過真實模型四個情境；Linux／NAS 移轉另驗。
+[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。[M1-02 固定模型快取](../.scratch/private-research-ready/issues/02-real-model-cache.md) 已通過真實模型四個情境。[WSL2 Linux 重驗](../.scratch/wsl-acceptance/issues/01-linux-model.md) 已完成鎖定環境、固定模型下載及離線四情境重播。NAS 復原另依 P0-03 驗收。
 
 **工作：** 在乾淨Linux／Python 3.11環境執行 `uv sync --locked --extra dev` 及 `local.check --frontend`。核對pyproject裡兩處dev依賴定義；有必要才合併、重建lock並記錄相容性。以固定模型revision測第一次編碼、全快取、單文件修改與股票映射修改。
 
