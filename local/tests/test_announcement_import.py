@@ -494,7 +494,12 @@ class AnnouncementTests(unittest.TestCase):
         self.output = self.root/'earlier.json'
         self.capture(rows)
         self.normalize('--record', '2')
-        self.assertEqual(self.research().graphs, first.graphs)
+        refreshed = self.research()
+        before, after = (bundle.graphs['TW:1000'] for bundle in (first, refreshed))
+        # Each export has its own generated_at and each rebuilt edge its own as_of.
+        self.assertEqual(after['nodes'], before['nodes'])
+        self.assertEqual([dict(edge, as_of=None) for edge in after['edges']],
+                         [dict(edge, as_of=None) for edge in before['edges']])
         self.output = self.root/'notice.json'
         self.capture(rows, received='2020-01-05T01:00:00Z')
         revision = dict(action='correct', target_document_id=original['documents'][0]['document_id'],
