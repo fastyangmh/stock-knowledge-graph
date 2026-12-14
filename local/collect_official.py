@@ -44,12 +44,14 @@ def atomic_bytes(path, body):
             os.unlink(name)
 
 
-def fetch_csv(url, timeout=20, max_bytes=15_000_000):
+def fetch_csv(url, timeout=20, max_bytes=15_000_000, *, acquisition_day=None):
     if max_bytes <= 0:
         raise ValueError("max_bytes must be positive")
     opener = build_opener(NoRedirect())
     for attempt in range(3):
         try:
+            if acquisition_day and timestamp(now()).astimezone(ZoneInfo("Asia/Taipei")).date().isoformat() != acquisition_day:
+                raise ValueError("acquisition day changed before HTTP request")
             request = Request(url,headers={"User-Agent":"StockKnowledgeGraph/0.2 (official open-data local research)",
                                           "Accept":"text/csv"})
             with opener.open(request,timeout=timeout) as response:
@@ -97,9 +99,11 @@ def save_failure(out, item, completed, stage, exc, body=None):
                  (json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
 
 
-def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=None):
+def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=None, expected_datasets=None, acquisition_day=None):
     selected = validate_symbols(symbols) if symbols is not None else set()
     datasets = load_approved(registry)
+    if expected_datasets is not None and datasets != expected_datasets:
+        raise ValueError("registry differs from verified download sources")
     if not datasets:
         raise ValueError("No reviewed enabled datasets; refusing an empty successful collection")
     out = private_path(output_dir)
@@ -116,7 +120,7 @@ def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=
                     raise ValueError("Only reviewed CSV feeds are supported")
                 if index:
                     time.sleep(1)
-                body = fetch_csv(item["resource_url"],timeout,max_bytes)
+                body = fetch_csv(item["resource_url"],timeout,max_bytes, acquisition_day=acquisition_day)
                 retrieved_at = now()
                 stage = "full_file_profile"
                 rows = csv_rows(body)
@@ -126,7 +130,7 @@ def download(registry, output_dir, timeout=20, max_bytes=15_000_000, *, symbols=
                 stage = "snapshot_persistence"
                 checksum = hashlib.sha256(body).hexdigest()
                 relative = f"{item['dataset_id']}/{checksum}.csv"
-                path = out/relative
+                path = guarded_private_path(out/relative)
                 if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
                     raise ValueError("An immutable snapshot has been modified")
                 if not path.exists():

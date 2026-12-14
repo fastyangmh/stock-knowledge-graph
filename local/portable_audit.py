@@ -308,12 +308,24 @@ def check_bundle(root, bundle, conn, snapshots, refs):
             refs.require_capture(owner, original['metadata'])
         if registered["inserted"] or not matches_reobserved_revision(original, strict_json(body), body):
             raise ValueError("registered snapshot differs from original input")
+    check_history(root, bundle, conn)
+    for snapshot in report["quality"]["snapshots"]:
+        sha = snapshot["sha256"]
+        refs.record(owner, "snapshot_sha256", sha, f"ledger.db#{sha}")
+    if bundle.facts:
+        for entry in bundle.facts.get("market_notices", []):
+            sha = entry["notice_sha256"]
+            refs.record(owner, "notice_sha256", sha, f"prices.db#{sha}")
+
+
+def check_history(root, bundle, conn):
+    """Require the saved cutoff to replay before promotion and after restore."""
+    report = bundle.report
     stock_ids = set(report["selection"]["stock_ids"])
     payload, quality = replay(conn, stock_ids, report["known_at"])
     indices = {s["sha256"]: s for s in report["quality"]["snapshots"]}
     for snapshot in quality["snapshots"]:
         sha = snapshot["sha256"]
-        refs.record(owner, "snapshot_sha256", sha, f"ledger.db#{sha}")
         if "revision_payload" in snapshot and "revision_path" in indices.get(sha, {}):
             del snapshot["revision_payload"]
             snapshot["revision_path"] = f"revisions/{sha}.json"
@@ -341,9 +353,6 @@ def check_bundle(root, bundle, conn, snapshots, refs):
             raise ValueError("historical market notice evidence mismatch")
         if notices:
             quality["market_notices"] = notices
-            for entry in notices:
-                sha = entry["notice_sha256"]
-                refs.record(owner, "notice_sha256", sha, f"prices.db#{sha}")
     rebuilt = build_facts(payload, quality, stock_ids, report["known_at"], prices, scope["market"], scope["trade_date"])
     current = {record["id"]: record for record in rebuilt["facts"]}
     if current.keys() != {f["id"] for f in bundle.facts["facts"]}:

@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from .alerts import RULES
-from .bundle_audit import Bundle, audit_bundle, _require
+from .bundle_audit import Bundle, audit_bundle, catalog, _require
 from .dates import timestamp
 from .market_units import UNKNOWN, field_scopes
 from .research_history import canonical
@@ -170,7 +170,14 @@ def main(argv=None):
     parser.add_argument("--action-manifest", type=Path, action="append", default=[],
                         help="Private data.gov.tw 11633 capture manifest; repeat for saved versions (implies --price-review)")
     args = parser.parse_args(argv)
-    result = compare(audit_bundle(args.root, args.before), audit_bundle(args.root, args.after),
+    before, after = audit_bundle(args.root, args.before), audit_bundle(args.root, args.after)
+    if any("manual_previous_run" in b.report for b in (before, after)):
+        # Individual file checks cannot establish publication after marker loss.
+        summary, bundles = catalog(args.root)
+        _require(summary["latest_valid"] and args.before in bundles and args.after in bundles,
+                 "invalid_manual_comparison")
+        before, after = bundles[args.before], bundles[args.after]
+    result = compare(before, after,
                      price_review=args.price_review, action_manifests=args.action_manifest)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 

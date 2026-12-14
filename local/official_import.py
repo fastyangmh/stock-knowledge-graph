@@ -1,5 +1,6 @@
 """Normalize reviewed official snapshots into a private, source-labelled research input."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from .core import ROOT
@@ -37,8 +38,10 @@ def main(argv=None):
     elif args.symbols:
         payload["metadata"]["research_selection"] = {"mode":"explicit_symbols_not_index_membership",
                                                      "stock_ids":sorted(universe)}
-    atomic_bytes(output,(json.dumps(payload,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode())
+    body = (json.dumps(payload,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode()
+    atomic_bytes(output, body)
     print("Normalized",len(payload["stocks"]),"stocks; private only:",output)
+    return hashlib.sha256(body).hexdigest()
 
 
 if __name__ == "__main__":

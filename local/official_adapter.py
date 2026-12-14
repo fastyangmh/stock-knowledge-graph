@@ -129,7 +129,16 @@ def dataset_profile(source, rows, retrieved_at, selected=()):
 
 
 def normalize_records(datasets, universe, *, as_of):
-    """datasets = [(reviewed_registry_entry, rows, retrieved_at), ...]. No IO."""
+    """Normalize a complete pair. A single verified source is never a complete batch."""
+    return _normalize(datasets, universe, as_of, {"companies", "monthly_revenue"})
+
+
+def validate_selected_source(source, rows, retrieved_at, universe, *, as_of):
+    """Check selected values before pinning a single feed for a later retry."""
+    _normalize([(source, rows, retrieved_at)], universe, as_of, {source["kind"]})
+
+
+def _normalize(datasets, universe, as_of, required_kinds):
     selected = set(universe)
     if not selected:
         raise ValueError("Empty universe")
@@ -217,7 +226,7 @@ def normalize_records(datasets, universe, *, as_of):
     for kind, label, covered in (("companies", "Company", company_ids),
                                  ("monthly_revenue", "Revenue", revenue_ids)):
         missing = selected - covered
-        if missing:
+        if missing and kind in required_kinds:
             error = ValueError(f"{label} coverage incomplete: " + ", ".join(sorted(missing)))
             providers = sources_by_kind.get(kind, [])
             if len(providers) == 1:
@@ -238,19 +247,24 @@ def from_snapshots(directory, registry, universe, *, as_of, unit_evidence=None):
         raise ValueError("Collect new versioned snapshots first")
     datasets = []
     for entry in manifest["datasets"]:
-        source = sources.get(entry["dataset_id"])
-        if not source or source["resource_url"] != entry["resource_url"]:
-            raise ValueError("Snapshot source is not in reviewed registry")
-        relative = Path(entry["path"])
-        if relative.is_absolute() or ".." in relative.parts:
-            raise ValueError("Unsafe snapshot path")
-        path = root/relative
-        if path.is_symlink() or not path.resolve().is_relative_to(root):
-            raise ValueError("Snapshot path escapes private directory")
-        body = path.read_bytes()
-        if len(body) != entry["bytes"] or hashlib.sha256(body).hexdigest() != entry["sha256"]:
-            raise ValueError("Snapshot checksum/length mismatch")
-        datasets.append((source,csv_rows(body),entry["retrieved_at"]))
+        try:
+            source = sources.get(entry["dataset_id"])
+            if not source or source["resource_url"] != entry["resource_url"]:
+                raise ValueError("Snapshot source is not in reviewed registry")
+            relative = Path(entry["path"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("Unsafe snapshot path")
+            path = root/relative
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
+                raise ValueError("Snapshot path escapes private directory")
+            body = path.read_bytes()
+            if len(body) != entry["bytes"] or hashlib.sha256(body).hexdigest() != entry["sha256"]:
+                raise ValueError("Snapshot checksum/length mismatch")
+            datasets.append((source,csv_rows(body),entry["retrieved_at"]))
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            if isinstance(entry, dict):
+                exc.dataset_id = entry.get("dataset_id")
+            raise
     payload = normalize_records(datasets,universe,as_of=as_of)
     payload["metadata"]["source_snapshots"] = [
         {k: entry[k] for k in ("dataset_id", "sha256", "bytes", "retrieved_at", "resource_url")}

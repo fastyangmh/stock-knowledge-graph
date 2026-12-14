@@ -71,11 +71,45 @@ def _hash(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE_BYTES):
+def pending_pointer(root, run_id):
+    return guarded(root / (".research-stage-manual-" + run_id))
+
+
+def _stable_read(path, limit, error):
+    before = path.stat()
+    _require(path.is_file() and before.st_size <= limit, error)
+    with path.open("rb") as stream:
+        body = stream.read(before.st_size + 1)
+    after = path.stat()
+    _require(len(body) == before.st_size and
+             (before.st_ino, before.st_size, before.st_mtime_ns) ==
+             (after.st_ino, after.st_size, after.st_mtime_ns), "file_changed_during_audit")
+    return body
+
+
+def manual_pointer(path, *, pending=False):
+    path = guarded(path)
+    marker = strict_json(_stable_read(path, 65536, "invalid_pending_pointer"))
+    keys = {"run", "engine", "report_sha256"}
+    if pending:
+        keys.add("previous_run")
+        previous = marker.get("previous_run")
+        _require(previous is None or isinstance(previous, str) and RUN.fullmatch(previous),
+                 "invalid_pending_baseline")
+    _require(set(marker) == keys
+             and isinstance(marker["run"], str) and RUN.fullmatch(marker["run"])
+             and marker["engine"] == ENGINE_VERSION
+             and isinstance(marker["report_sha256"], str) and SHA.fullmatch(marker["report_sha256"]),
+             "invalid_pending_pointer")
+    return marker
+
+
+def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE_BYTES, allow_pending=False):
     """Validate a captured bundle. SQLite is hashed as bytes, never opened as SQL."""
     _require(isinstance(run_id, str) and RUN.fullmatch(run_id), "invalid_run_id")
     _require(type(max_bytes) is int and max_bytes > 0, "invalid_size_budget")
     root = guarded(root)
+    _require(allow_pending or not pending_pointer(root, run_id).exists(), "unpublished_manual_run")
     bundle = guarded(root/run_id)
     _require(bundle.is_dir(), "bundle_not_found")
     expected = {"report.json", "graph.db", "data/manifest.json"}
@@ -262,6 +296,10 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
                   alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence, pending_revisions)
 
 
+def check_catalog_entries(count, max_runs=50):
+    _require(count <= max_runs + 100, "too_many_root_entries")
+
+
 def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):
     """Return summaries and the validated in-memory bundles; corrupt runs stay disabled."""
     _require(type(max_runs) is int and 1 <= max_runs <= 500, "invalid_run_budget")
@@ -270,20 +308,41 @@ def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):
     _require(root.is_dir(), "research_root_not_found")
     entries = []
     leftovers = 0
+    disk_budget = 0
+    pending_marker = None
     root_entries = 0
     for path in root.iterdir():
         root_entries += 1
-        _require(root_entries <= max_runs + 100, "too_many_root_entries")
+        check_catalog_entries(root_entries, max_runs)
         if RUN.fullmatch(path.name):
+            pending = pending_pointer(root, path.name)
+            if pending.exists():
+                _require(pending_marker is None, "multiple_pending_versions")
+                pending_marker = marker = manual_pointer(pending, pending=True)
+                _require(marker["run"] == path.name, "invalid_pending_pointer")
+                report_path = guarded(path / "report.json")
+                _require(report_path.is_file(), "invalid_pending_report")
+                size = report_path.stat().st_size
+                disk_budget += size
+                _require(disk_budget <= max_bytes, "catalog_size_budget_exceeded")
+                body = _stable_read(report_path, min(size, MAX_INPUT_BYTES), "invalid_pending_report")
+                _require(_hash(body) == marker["report_sha256"], "invalid_pending_report")
+                continue
             entries.append(path.name)
             _require(len(entries) <= max_runs, "run_budget_exceeded")
         elif path.name.startswith(".research-stage-"):
             leftovers += 1
+            if path.name.startswith(".research-stage-manual-"):
+                run = path.name.removeprefix(".research-stage-manual-")
+                _require(RUN.fullmatch(run), "invalid_pending_pointer")
+                if not (root/run).exists():
+                    _require(pending_marker is None, "multiple_pending_versions")
+                    pending_marker = manual_pointer(path, pending=True)
+                    _require(pending_marker["run"] == run, "invalid_pending_pointer")
         elif path.name != "latest.json":
             raise AuditError("unexpected_research_root_entry")
     _require(bool(entries), "no_research_runs")
     # Count invalid bundles too: repeated bad files may not evade the total budget.
-    disk_budget = 0
     for name in entries:
         directory = root/name
         if directory.is_symlink() or not directory.is_dir():
@@ -299,9 +358,11 @@ def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):
     if (root/"latest.json").exists() or (root/"latest.json").is_symlink():
         path = root/"latest.json"
         _require(not path.is_symlink() and path.stat().st_size <= 65536, "invalid_latest_pointer")
-        pointer = strict_json(path.read_bytes())
+        pointer = strict_json(_stable_read(path, 65536, "invalid_latest_pointer"))
         _require(pointer.get("engine") == ENGINE_VERSION and pointer.get("run") in entries and
                  isinstance(pointer.get("report_sha256"), str) and SHA.fullmatch(pointer["report_sha256"]), "invalid_latest_pointer")
+    if pending_marker is not None:
+        _require(pointer and pointer["run"] == pending_marker["previous_run"], "stale_pending_marker")
     valid, rows, used = {}, [], 0
     # max_bytes applies to the WHOLE catalog, not separately to every run.
     for name in sorted(entries):
@@ -316,6 +377,21 @@ def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):
             if code in ("invalid_size_budget", "bundle_size_budget_exceeded"):
                 raise AuditError("catalog_size_budget_exceeded") from exc
             rows.append({"run": name, "status": "invalid", "error": code})
+    # A lost interruption marker must not turn a staged manual report into
+    # a published version. Only the chain rooted in latest was committed.
+    manual = {name: b.report["manual_previous_run"] for name, b in valid.items()
+              if "manual_previous_run" in b.report}
+    cursor = pointer and pointer["run"]
+    if cursor in manual:
+        _require("previous_run" in pointer and pointer["previous_run"] == manual[cursor],
+                 "invalid_pointer_manual_predecessor")
+    visited_manual = set()
+    while cursor in manual:
+        visited_manual.add(cursor)
+        cursor = manual.pop(cursor)
+        _require(cursor is None or isinstance(cursor, str) and cursor in valid and cursor not in visited_manual,
+                 "invalid_catalog_manual_predecessor")
+    _require(not manual, "unpublished_manual_run")
     rows.sort(key=lambda row: (timestamp(row["known_at"]).isoformat() if row.get("known_at") else "",
                                timestamp(row["completed_at"]).isoformat() if row.get("completed_at") else "", row["run"]))
     return {"schema_version": VERSION, "latest": pointer["run"] if pointer else None,

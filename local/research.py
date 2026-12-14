@@ -139,7 +139,8 @@ def _reuse_cache(conn, prior, model_name, revision):
 def run(input_file, symbols, *, history_db, output_root, analysis="none", known_at=None,
         prices_db=None, trade_date=None, price_market="twse", price_snapshots=None, model=DEFAULT_MODEL, revision=None,
         top_k=10, threshold=0.65, max_pairs=2_000_000, lookback_days=None, encoder=None,
-        alerts=False, alerts_config=None, max_information_nodes=100, enable_source_revisions=False, encoder_loader=None):
+        alerts=False, alerts_config=None, max_information_nodes=100, enable_source_revisions=False, encoder_loader=None,
+        expected_input_sha256=None, cache_root=None):
     """Materialize an isolated research database from as-recorded observations."""
     stock_ids = validate_symbols(symbols)
     if type(max_information_nodes) is not int or not 0 <= max_information_nodes <= 100:
@@ -168,11 +169,16 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         iso_date(trade_date)
     with source_path.open("rb") as source:
         body = source.read(MAX_INPUT_BYTES+1)
+    if expected_input_sha256 is not None and hashlib.sha256(body).hexdigest() != expected_input_sha256:
+        raise ValueError("research input changed after normalization")
     input_payload = strict_json(body)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     ledger.parent.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(root), closing(sqlite3.connect(ledger)) as ledger_conn:
         prior = _read_last(root)
+        if prior is None and analysis == "semantic" and cache_root is not None:
+            # The manual updater holds the catalog lock and stages output separately.
+            prior = _read_last(guarded(cache_root))
         # Closing an uncommitted connection rolls back every staged observation.
         ledger_conn.execute("BEGIN IMMEDIATE")
         snapshot, news_hashes = record_snapshot_with_news_hashes(

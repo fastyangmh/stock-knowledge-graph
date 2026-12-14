@@ -34,6 +34,7 @@
 | [私有研究與觀察歷史](PRIVATE_RESEARCH.md) | 自選代碼、數值圖譜、版本、備份與還原 |
 | [Data Pipeline](DATA_PIPELINE.md) | 官方快照、正規化與圖譜 |
 | [官方盤後行情](MARKET_PRICES.md) | 不依賴指數名單的股價／成交量私有匯入、版本保存 |
+| [私有研究手動更新](MANUAL_UPDATE.md) | 分階段擷取、重送、研究與稽核 |
 | [Operations](OPERATIONS.md) | 人工更新、驗證、發布與復原 |
 | [Security & Licensing](SECURITY_AND_LICENSING.md) | 資料權利與私密資訊界線 |
 | [研究歷史與整包稽核](RESEARCH_HISTORY.md) | 本機版本清單、價量／營收提醒差異與完整性檢查 |

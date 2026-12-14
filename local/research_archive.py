@@ -10,12 +10,13 @@ import argparse
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from .bundle_audit import catalog, _require, RUN, MAX_FILES
+from .bundle_audit import catalog, _require, RUN, MAX_FILES, pending_pointer
 from .core import ROOT
 from .research import guarded
 from .preview import ASSETS, server_from_files
 from .research_compare import compare
 from .research_history import canonical
+from .safety import resource_lock
 
 MAX_PREVIEW_BYTES = 64 * 1024 * 1024
 HISTORY_ASSETS = {"history.html": "text/html; charset=utf-8",
@@ -23,19 +24,19 @@ HISTORY_ASSETS = {"history.html": "text/html; charset=utf-8",
                   "js/history.js": "text/javascript; charset=utf-8"}
 
 
-def archive_snapshot(directory, *, root=ROOT, max_runs=50, max_mib=256, max_preview_bytes=MAX_PREVIEW_BYTES):
-    _require(type(max_mib) is int and 1 <= max_mib <= 4096, "invalid_disk_budget")
-    _require(type(max_preview_bytes) is int and max_preview_bytes > 0, "invalid_preview_budget")
+def preview_catalog(directory, max_runs, max_mib, max_preview_bytes):
     # Bound the served graph corpus before parsing. Unserved facts/reports remain
     # subject to the catalog total budget and per-JSON parser limit; they are not
     # part of the HTTP preview budget. Neither limit guarantees peak Python heap.
-    directory = guarded(directory)
     _require(type(max_runs) is int and 1 <= max_runs <= 500, "invalid_run_budget")
     json_bytes, entries = 0, 0
     for run in directory.iterdir():
         entries += 1
         _require(entries <= max_runs + 100, "too_many_root_entries")
         if not RUN.fullmatch(run.name) or run.is_symlink() or not run.is_dir():
+            continue
+        if pending_pointer(directory, run.name).exists():
+            # catalog() verifies the marker and excludes the entire pending run.
             continue
         count = 0
         for path in run.rglob("*"):
@@ -44,7 +45,15 @@ def archive_snapshot(directory, *, root=ROOT, max_runs=50, max_mib=256, max_prev
             if not path.is_symlink() and path.is_file() and path.suffix == ".json" and path.is_relative_to(run/"data"):
                 json_bytes += path.stat().st_size
                 _require(json_bytes <= max_preview_bytes, "history_preview_size_budget_exceeded")
-    summary, bundles = catalog(directory, max_runs=max_runs, max_bytes=max_mib*1024*1024)
+    return catalog(directory, max_runs=max_runs, max_bytes=max_mib*1024*1024)
+
+
+def archive_snapshot(directory, *, root=ROOT, max_runs=50, max_mib=256, max_preview_bytes=MAX_PREVIEW_BYTES):
+    _require(type(max_mib) is int and 1 <= max_mib <= 4096, "invalid_disk_budget")
+    _require(type(max_preview_bytes) is int and max_preview_bytes > 0, "invalid_preview_budget")
+    directory = guarded(directory)
+    with resource_lock(directory/"latest.json", shared=True):
+        summary, bundles = preview_catalog(directory, max_runs, max_mib, max_preview_bytes)
     files, used = {}, 0
     def add(name, body, mime):
         nonlocal used
