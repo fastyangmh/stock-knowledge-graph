@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from .quarterly_observations import check_same_observation, missing_cells, quarterly_receipt
+from .chip_evidence import SOURCE as CHIP_SOURCE, chip_receipt
 from .dates import iso_date, timestamp
 from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
 from .monthly_policy import has_monthly_source, validate_monthly_versions
@@ -218,7 +219,8 @@ def check_monthly_observation(incoming, prior, observed, prior_observed):
         elif not same_time:
             continue
         if group == 'stock':
-            compatible_stock(row, current)
+            if CHIP_SOURCE not in (row.get('source_id'), current.get('source_id')):
+                compatible_stock(row, current)
         elif canonical(row) != canonical(current):
             raise ValueError('conflicting same-time revision of monthly revenue')
 
@@ -249,6 +251,10 @@ def validate_source_receipts(metadata):
             raise ValueError('source_snapshots requires a lowercase SHA256 per receipt')
 
 
+def observation_receipt(payload):
+    return chip_receipt(payload) or quarterly_receipt(payload)
+
+
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
     """Append one immutable snapshot under a savepoint; caller commits."""
     quality = validate_payload(payload)
@@ -258,7 +264,7 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
     if timestamp(quality["observed_at"]) > timestamp(recorded):
         raise ValueError("observation timestamp is in the future")
     reviewed = payload['metadata'].get('reviewed_at')
-    receipt = quarterly_receipt(payload)
+    receipt = observation_receipt(payload)
     if receipt and reviewed and timestamp(reviewed) > timestamp(recorded):
         raise ValueError('quarterly review timestamp is in the future')
     body = canonical(payload)
@@ -305,10 +311,10 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                 missing_only.difference_update((r['source_id'], r['stock_id'], r['period_end'])
                                                for r in prior.get('financial_metrics', []))
             if receipt and observed == quality['observed_at']:
-                prior_receipt = quarterly_receipt(prior)
+                prior_receipt = observation_receipt(prior)
                 if prior_receipt and receipt[0] == prior_receipt[0]:
                     if receipt[1] != prior_receipt[1]:
-                        raise ValueError('conflicting same-time revision of quarterly raw snapshot')
+                        raise ValueError('conflicting same-time revision of raw snapshot')
                     check_same_observation(payload, prior)
             if migrating or target or checksum == sha:
                 if (hashlib.sha256(prior_bytes).hexdigest() != sha or validate_payload(prior)['observed_at'] != observed
@@ -409,7 +415,7 @@ notices control corrections, withdrawals and republications of managed records.
         quality = validate_payload(payload)
         if quality["observed_at"] != observed_at:
             raise ValueError("snapshot timestamp differs from payload")
-        receipt = quarterly_receipt(payload)
+        receipt = observation_receipt(payload)
         reviewed = payload['metadata'].get('reviewed_at')
         if receipt and reviewed and timestamp(reviewed) > cutoff:
             continue
@@ -420,7 +426,7 @@ notices control corrections, withdrawals and republications of managed records.
         candidates[checksum] = snapshot
         if relevant or updates_selected_doc:
             if receipt and raw_receipts.setdefault(receipt[0], receipt[1]) != receipt[1]:
-                raise ValueError('conflicting same-time revision of quarterly raw snapshot')
+                raise ValueError('conflicting same-time revision of raw snapshot')
             used_ids.add(checksum)
         if 'source_revision' in payload:
             notice = payload['source_revision']
@@ -453,7 +459,8 @@ notices control corrections, withdrawals and republications of managed records.
             keep("sources", source["source_id"], source, observed)
         for stock in payload["stocks"]:
             if stock["stock_id"] in relevant:
-                keep("stocks", stock["stock_id"], stock, observed)
+                # A daily trading row only supplies a fallback identity.
+                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') != CHIP_SOURCE, observed))
         for doc in payload.get("documents", []):
             links = set(doc.get("stock_ids", [])) & stock_ids
             if not links and doc["document_id"] not in selected["documents"]:

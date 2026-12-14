@@ -21,6 +21,7 @@ from .collect_official import atomic_bytes
 from .dates import iso_date, timestamp
 from .export_json import export
 from .market_graph import attach_prices, HistoryBudget
+from .chip_evidence import chip_path, chip_snapshot
 from .research_history import (strict_json, canonical, record_snapshot, replay,
                                validate_symbols, utc_now, MAX_INPUT_BYTES)
 from .safety import private_path, exclusive_lock
@@ -285,13 +286,13 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                 (stage/'revisions').mkdir()
                 for path, envelope in revision_files.items():
                     atomic_bytes(stage/path, canonical(envelope, max_bytes=json_budget))
-            if ordinary_parents:
-                (stage/"revision_parents").mkdir()
-                for digest in ordinary_parents:
-                    row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
-                    if not row:
-                        raise ValueError("unresolved source revision parent")
-                    atomic_bytes(stage/"revision_parents"/(digest+".json"), row[0].encode("utf-8"))
+            archives = {f'revision_parents/{sha}.json': sha for sha in ordinary_parents}
+            archives.update({chip_path(s['sha256']): s['sha256'] for s in quality['snapshots'] if chip_snapshot(s)})
+            for path, digest in archives.items():
+                row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
+                if not row:
+                    raise ValueError("unresolved archived research input")
+                atomic_bytes(stage/path, row[0].encode("utf-8"))
             facts_body = canonical(facts, max_bytes=json_budget)
             atomic_bytes(stage/"research-facts.json", facts_body)
             report["research_facts"] = {"schema_version": facts["schema_version"], "path": "research-facts.json",
