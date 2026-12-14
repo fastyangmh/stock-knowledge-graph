@@ -106,3 +106,30 @@ uv run --locked python -m local.storage_inventory \
 - `growth` 比較同根目錄、同目錄身分及分類規則的兩次觀測，列出新增、移除、大小差與計量差。權限錯誤保存在 `scan_errors`，可觀測的部分仍會輸出，exit 2。兩次觀測中任一次不完整時，總增長為 null，讀不到的子樹標 `unobserved`。完整掃描即使超出配額仍 exit 0。
 - `archive_plan.bundle_copies` 選出已辨識研究版本的整個目錄，列出從 latest、事件等文件可解析的引用者。`bundle_requirements` 保存報告宣告的來源、資料集與語意模型 revision。`references` 按包含引用的檔案列 SHA256、已知契約路徑及解析狀態，`content_paths` 連回同範圍內實際讀到相符 bytes 的檔案。相同內容可能保存在多處。只有路徑、無法在範圍內匹配、存在於 ledger 內、超出讀取預算的引用可維持 `unresolved`。研究版本的修訂通知及父原件須核對版本內指定路徑。行情收據依快照根目錄核對 `snapshot_path`，最新指標的 `receipt_path` 另核對收據檔名雜湊。官方擷取清單的 CSV 須位於清單所列相對路徑。SQLite 單庫備份須能對應同目錄的 `database.sqlite`。只有頂層研究指標要求相鄰版本，事件輸入可跨目錄。無效 run-ID 不會連結至其他目錄。JSON 解析失敗、重複鍵或未讀內容列於 `uninspected`。計畫依可讀 JSON 的欄位與已知路徑提出候選，不能據此判定檔案結構完整、收據有效或必定能還原。計畫一律保留原件，整組封存、還原與 audit 另依 [P0-03](DEVELOPMENT_BACKLOG.md#p0-03復原與備份) 驗收。
 - 私有報告含路徑與來源雜湊。預設最多讀取 256 MiB 內容，可用 `--content-budget BYTES` 調整，0 適用僅盤點容量。單份 JSON 解析上限 8 MiB，包含無副檔名的 JSON 物件與陣列。最多走訪 100,000 個項目、深度 128、100,000 筆不同引用及 100,000 個版本連結，報告上限 64 MiB。超出硬限額 exit 2，報告以完整寫入後的獨佔建檔交付。需要一致的跨檔時間點時，應選擇停止寫入的資料或檔案系統快照。
+
+## 私有研究整組備份與還原
+
+先暫停寫入，在受信任的私有目錄盤點。確認空間足以容納來源、獨立備份和還原副本。
+只想備份一個 SQLite 時，沿用 `local.backup create --db ... --output-root ...`、
+`verify --bundle ...` 及 `restore --bundle ... --db ...`。整組流程使用下列入口。
+把範例路徑換成實際位置，逐一列出每版使用過的正規化輸入，使用不同檔名。
+目標須是全新且與來源分離的目錄。
+
+```bash
+p=local/private
+uv run --locked python -m local.portable_backup create \
+  --ledger "$p/history.db" --runs "$p/runs" --input "$p/input.json" \
+  --raw "$p/official" --config "$p/settings.json" --event "$p/events.json" \
+  --prices-db "$p/market.db" --price-snapshots "$p/prices" --output "$p/backups/set-01"
+uv run --locked python -m local.portable_backup verify --bundle "$p/backups/set-01"
+uv run --locked python -m local.portable_backup restore \
+  --bundle "$p/backups/set-01" --destination "$p/restore-01"
+uv run --locked python -m local.bundle_audit --root "$p/restore-01/runs"
+```
+
+- `--input`、`--raw`、`--config`、`--event` 可重複。原件可以是檔案或完整目錄，其餘傳檔案。維持每份收據和原件的相對位置。行情 DB 與快照目錄成對提供。未用的選項可省略。設定只封存指定檔案，人工核對是否齊全，排除憑證及模型權重。另保留模型快取與執行環境版本。
+- 早期純圖譜研究沿用已保存的時間與雜湊查核，不補造未裁剪事實。只以現行事件契約執行 `--event`。未記錄 cohort 與排除清單的舊事件報告以 `--raw` 保存，另用現行事件入口及原截止時間輸出新檔重播，保留兩份結果。
+- 每筆行情觀察必須有相符的不可變收據，舊格式可用仍保存的最新報告佐證其中所列觀察。舊報告若已被覆蓋而無佐證，應先找回原件。修訂重送沿用首次登錄時間，但必須個別提供每版實際輸入。
+- 成功退出 0，驗證失敗退出 1，參數用法錯誤退出 2。封存目錄含 `manifest.json` 和 `payload/`。還原只展開 payload，含 `ledger.db`、`runs/`、`inputs/` 與選用的 `raw/`、`config/`、`events/`、`prices.db` 和 `prices/`。核對逐檔雜湊、SQLite 完整性、研究圖譜、ledger 截止重播及指定事件的輸入和結果。事件可早於後續研究版本。只重播所列報告，不能發現未提供的外部檔案或證明內容真偽。封存不含數位簽章或加密。
+- `create` 的 `--max-runs`、`--max-mib` 預設為 50、256，上限 500、4096，控制研究目錄稽核範圍。驗證與還原沿用清單內的預算。沿用 ledger 重播上限及單份 JSON 32 MiB 限制。失敗先查容量、連結、重名、暫存殘留、缺件及並行寫入。停止寫入後另選新位置重試，保留原件。
+- 實際部署應將整個封存目錄複製到受控獨立媒體，在該處重跑 verify，還原到空白位置，核對 latest、圖譜、事件與設定後才考慮人工切換。WSL2 ext4 測過已提交 WAL、寫入中斷與同名競爭。發布目錄需要檔案系統支援不覆寫的原子更名。NAS、跨機、斷電持久性和災難復原時間仍待實測。
