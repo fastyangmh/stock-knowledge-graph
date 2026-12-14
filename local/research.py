@@ -21,6 +21,7 @@ from .collect_official import atomic_bytes
 from .dates import iso_date, timestamp
 from .export_json import export
 from .market_graph import attach_prices, HistoryBudget
+from .news_index import news_paths
 from .daily_audit import DAILY_DIRS, capture_paths
 from .research_history import (strict_json, canonical, record_snapshot, replay,
                                validate_symbols, utc_now, MAX_INPUT_BYTES)
@@ -288,6 +289,7 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                     atomic_bytes(stage/path, canonical(envelope, max_bytes=json_budget))
             archives = {f'revision_parents/{sha}.json': sha for sha in ordinary_parents}
             archives.update({path: sha for sha, path in capture_paths(quality).items() if path.startswith(DAILY_DIRS)})
+            archives.update(news_paths(quality))
             for path, digest in archives.items():
                 row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
                 if not row:

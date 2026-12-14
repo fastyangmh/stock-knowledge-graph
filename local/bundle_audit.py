@@ -15,6 +15,7 @@ import re
 import tempfile
 
 from .alerts import validate as validate_alert, policy
+from .news_index import audit_news
 from .daily_audit import DAILY_DIRS, audit_daily, daily_node, daily_snapshot
 from .dates import timestamp
 from .quarterly_observations import cashflow_snapshot
@@ -85,7 +86,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         if path.is_file():
             relative = path.relative_to(bundle).as_posix()
             _require(relative in expected or relative in ("alerts.json", "research-facts.json") or
-                     re.fullmatch(r"(?:revisions|revision_parents|chips|announcements|industry)/[a-f0-9]{64}\.json", relative) or
+                     re.fullmatch(r"(?:revisions|revision_parents|chips|announcements|industry|news)/[a-f0-9]{64}\.json", relative) or
                      re.fullmatch(r"data/stocks/[A-Za-z0-9_.-]+/graph\.json", relative), "unexpected_bundle_file")
             if relative != "graph.db":
                 _require(path.stat().st_size <= MAX_INPUT_BYTES, "json_size_budget_exceeded")
@@ -237,6 +238,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
                  not report.get('quality', {}).get('source_revisions') and
                  not any('revision_payload' in s or 'revision_path' in s
                          for s in report['quality'].get('snapshots', [])), 'revision_facts_missing')
+    audit_news(report['quality'], facts, captured, digests, graphs, manifest)
     return Bundle(report, digests["report.json"], manifest, graphs, data_files,
                   alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence)
 

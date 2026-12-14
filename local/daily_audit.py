@@ -4,6 +4,7 @@ import sqlite3
 
 from .announcement_evidence import ANNOUNCEMENT_SOURCES, PREFIXES, VERSION
 from .chip_evidence import CHIP_SOURCES, METRICS, NODE_PREFIXES, chip_snapshot
+from .news_index import news_snapshot
 from .industry_evidence import (BASIS as INDUSTRY_BASIS, CLASSIFICATION, DOCUMENT_PREFIXES as INDUSTRY_PREFIXES,
                                 INDUSTRY_SOURCES, LOCATION, industry_snapshot)
 
@@ -155,7 +156,8 @@ def audit_daily(report, facts, captured, digests, graphs, manifest):
         if canonical(quality['snapshots']) != canonical(snapshots):
             raise ValueError('daily chip, announcement or industry snapshot provenance mismatch')
         _audit_visible_nodes(graphs, payload, manifest,
-                             daily_only=len(snapshots) == len(report['quality']['snapshots']),
+                             daily_only=all(daily_snapshot(s) or news_snapshot(s)
+                                            for s in report['quality']['snapshots']),
                              daily_digests=set(paths))
         rebuilt = build_facts(payload, quality, selected, cutoff)['facts']
         if canonical(rebuilt) != canonical(reported_facts):

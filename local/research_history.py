@@ -23,6 +23,7 @@ from .dates import iso_date, timestamp
 from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
 from .industry_evidence import INDUSTRY_SOURCES, industry_receipt
 from .monthly_policy import has_monthly_source, validate_monthly_versions
+from .news_index import NewsIndexes, validate_news
 from .source_revisions import (RevisionTarget, activation, observation_rank, observed_records,
                                record_available_at, record_key, revision_entry, validate_envelope)
 
@@ -109,7 +110,8 @@ def validate_payload(payload: dict) -> dict:
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise ValueError(group + " must be an array of objects")
     stocks = _ids(payload.get("stocks", []), "stock_id")
-    if not stocks:
+    is_news = validate_news(payload)
+    if not stocks and not is_news:
         raise ValueError("normalized input requires stocks")
     for stock in payload["stocks"]:
         sid = stock["stock_id"]
@@ -164,7 +166,7 @@ def validate_payload(payload: dict) -> dict:
     warnings = []
     if any(row.get("unit") in (None, "", "source_reported") for row in payload.get("financial_metrics", [])):
         warnings.append("monetary_scale_unconfirmed: source_reported values are not comparable across sources")
-    if not payload.get("documents"):
+    if not is_news and not payload.get("documents"):
         warnings.append("no_documents: no textual similarity can be computed")
     return {"observed_at": observed.isoformat(timespec="microseconds"),
             "counts": {group: len(payload.get(group, [])) for group in GROUPS}, "warnings": warnings}
@@ -316,6 +318,9 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
             postings = AnnouncementObservations()
             postings.check(payload)
         incoming = None
+        news = NewsIndexes()
+        is_news = news.check(payload, checksum, quality['observed_at'])
+        has_stock_history = False
         has_monthly = has_monthly_source(payload)
         origins = {}
         if target is None:
@@ -328,6 +333,9 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
             if missing_only and observed < quality['observed_at']:
                 missing_only.difference_update((r['source_id'], r['stock_id'], r['period_end'])
                                                for r in prior.get('financial_metrics', []))
+            news.check(prior, sha, observed)
+            if is_news and prior.get('stocks') and 'source_revision' not in prior:
+                has_stock_history = True
             if receipt and observed == quality['observed_at']:
                 prior_receipt = observation_receipt(prior, conn)
                 if prior_receipt and receipt[0] == prior_receipt[0]:
@@ -370,6 +378,8 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                         incoming = dict(monthly_observation_keys(payload))
                     check_monthly_observation(incoming, prior, timestamp(quality['observed_at']),
                                               timestamp(observed))
+        if is_news and not has_stock_history:
+            raise ValueError('no as-recorded stock history for news index')
         if missing_only:
             raise ValueError('no numeric observation for ' + ', '.join(sorted(key[1] for key in missing_only)))
         if target and old is None:
@@ -413,6 +423,7 @@ notices control corrections, withdrawals and republications of managed records.
     selected = {group: {} for group in GROUPS}
     ranks, warnings = {}, set()
     raw_receipts = {}
+    news = NewsIndexes()
     announcements = AnnouncementObservations()
     pending_revisions = []
     candidates = {}
@@ -453,6 +464,10 @@ notices control corrections, withdrawals and republications of managed records.
         snapshot = {"sha256": checksum, "observed_at": observed_at, "recorded_at": recorded_at,
                     "metadata": payload["metadata"], "sources": payload.get("sources", [])}
         candidates[checksum] = snapshot
+        if news.check(snapshot, checksum, observed_at):
+            news.observe(snapshot, payload)
+            used_ids.add(checksum)
+            continue
         if relevant or updates_selected_doc:
             if receipt and raw_receipts.setdefault(receipt[0], receipt[1]) != receipt[1]:
                 raise ValueError('conflicting same-time revision of raw snapshot')
@@ -559,6 +574,6 @@ notices control corrections, withdrawals and republications of managed records.
     payload = {group: [values[k] for k in sorted(values)] for group, values in selected.items()}
     payload["metadata"] = {"observed_at": known_at, "selection_mode": "explicit_symbols_not_index_membership",
                            "known_at": known_at, "snapshot_ids": [s["sha256"] for s in used]}
-    return payload, {"known_at": known_at, "source_revisions": revisions, "snapshots": used, "warnings": sorted(warnings),
+    return payload, {**news.context(), "known_at": known_at, "source_revisions": revisions, "snapshots": used, "warnings": sorted(warnings),
                      "counts": {g: len(payload[g]) for g in GROUPS},
                      "scope": "as-recorded local observations only; not reconstructed historical market knowledge"}

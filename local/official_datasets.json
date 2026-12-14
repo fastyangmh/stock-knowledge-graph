@@ -298,5 +298,22 @@
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
     "attribution": "金融監督管理委員會證券期貨局，上櫃公司各產業EPS統計資訊，政府資料開放授權條款第 1 版。"
+  },
+  {
+    "dataset_id": "twse_news_11546",
+    "title": "新聞資訊 > 證交所新聞",
+    "kind": "news_index",
+    "enabled": false,
+    "format": "csv",
+    "provider": "TWSE",
+    "dataset_url": "https://data.gov.tw/dataset/11546",
+    "resource_url": "https://www.twse.com.tw/news/newsList?response=open_data",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-14",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局，新聞資訊 > 證交所新聞，政府資料開放授權條款第 1 版。",
+    "permitted_use": "private_metadata_index_only"
   }
 ]

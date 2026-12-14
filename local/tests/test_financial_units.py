@@ -41,6 +41,12 @@ class FinancialUnitsTests(unittest.TestCase):
         import_main(args)
         return output
 
+    def test_news_index_cannot_verify_the_monthly_unit(self):
+        self.evidence['decisions'][0]['references'][0]['url'] = 'https://data.gov.tw/dataset/11546'
+        self.proof.write_bytes(canonical(self.evidence))
+        with self.assertRaisesRegex(ValueError, 'news'):
+            run(self.normalize(), ['2330'], history_db=self.root/'ledger.db', output_root=self.root/'runs')
+
     def test_verified_units_preserve_raw_and_availability_through_audited_research(self):
         old = json.loads(self.normalize(False).read_text())
         path = self.normalize();new = json.loads(path.read_text())
