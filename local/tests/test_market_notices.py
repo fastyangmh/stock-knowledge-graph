@@ -58,6 +58,81 @@ class MarketNoticeTests(unittest.TestCase):
     def read(self, cutoff):
         return read_prices(self.db, 'twse', ['1000'], DAY, cutoff, self.raw)
 
+    def test_alert_quality_distinguishes_pending_and_effective_withdrawal(self):
+        from local.alert_quality import build
+
+        notice = self.notice('withdraw', replacement=None)
+        notice['effective_at'] = T5
+        self.register(notice, replacement=None)
+        pending = self.audited(T4)
+        effective = self.audited(T5)
+        report = build(self.root/'runs', T5)
+        for bundle, state in ((pending, 'pending_effective'), (effective, 'withdrawn')):
+            entry, = report['inputs'][bundle.report['run']]['revision_notices']
+            self.assertEqual(entry['notice_sha256'], sha(canonical(notice)))
+            self.assertEqual(entry['status'], state)
+        counts = report['rules']['price_change']['saved']
+        self.assertEqual(counts['reasons']['target_price_missing_at_cutoff'], 1)
+        self.assertEqual(counts['unavailable'], 2)
+
+    def test_alert_quality_separates_legacy_runs_without_price_basis(self):
+        from local.alert_quality import build
+
+        prior = CSV.replace(b'20200102', b'20200101')
+        ingest(prior, 'twse', ['1000'], '2020-01-01', db=self.db, output=self.raw,
+               observed_at=T1, acquisition='local_file_unverified')
+        markers = [None, "", "unknown", "unspecified", " UNKNOWN ", "no_period", "no_config", "no_market"] * 2
+        older = [self.audited(T1) for _ in markers]
+        self.audited(T5)
+        for marker, bundle in zip(markers, older):
+            report, manifest = bundle.report, bundle.manifest
+            path = self.root/'runs'/report['run']
+            report.pop('research_facts')
+            report['quality'].pop('market_observation_policy')
+            (path/'research-facts.json').unlink()
+            stock = bundle.alerts['stocks']['TW:1000']
+            price = stock['categories']['price_volume'][0]
+            if marker == "no_market":
+                for row in price["evidence"]:
+                    row.pop("market")
+            elif marker == "no_period":
+                price.pop("target_period")
+            elif marker == "no_config":
+                stock["config"].pop("price_change_pct")
+                report["research_alerts"]["config"].pop("price_change_pct")
+            else:
+                for row in price['evidence']:
+                    if marker is None:
+                        row.pop('price_basis')
+                    else:
+                        row['price_basis'] = marker
+            for checks in stock['categories'].values():
+                for check in checks:
+                    check.pop('id')
+                    check['id'] = sha(canonical([stock['schema_version'], stock['stock_id'], stock['known_at'],
+                                                 stock['config'], check]))
+            graph = bundle.graphs['TW:1000']
+            graph['research_alerts'] = stock
+            (path/'alerts.json').write_bytes(canonical(bundle.alerts))
+            report['research_alerts']['sha256'] = sha(canonical(bundle.alerts))
+            entry, = manifest['stocks']
+            (path/entry['path']).write_bytes(canonical(graph))
+            entry['sha256'] = sha(canonical(graph))
+            (path/'data/manifest.json').write_bytes(canonical(manifest))
+            report['manifest_sha256'] = sha(canonical(manifest))
+            (path/'report.json').write_bytes(canonical(report))
+        report = build(self.root/'runs', T4)
+        self.assertEqual(report['rules']['price_change']['first_saved']['evaluable'], len(markers))
+        self.assertEqual(report['rules']['volume_ratio']['first_saved']['total'], 1)
+        prices = [row for row in report['cases'] if row['rule_id'] == 'price_change']
+        self.assertTrue(all(len(row['captures']) == 1 for row in prices))
+        windows = [row['captures'][0]['price_context'] for row in prices
+                   if row['definition']['sources'][0]['market'] is None]
+        self.assertEqual(len(windows), 2)
+        for window in windows:
+            self.assertIn("price_window_or_market_unavailable", window["warnings"])
+            self.assertEqual(window["calendar_status_counts"], {"unknown": 2})
+
     def test_correction_visible_only_after_actual_local_registration(self):
         notice = self.notice()
         self.register(notice)

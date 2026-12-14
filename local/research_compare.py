@@ -14,7 +14,7 @@ from pathlib import Path
 from .alerts import RULES
 from .bundle_audit import Bundle, audit_bundle, _require
 from .dates import timestamp
-from .market_units import field_scopes
+from .market_units import UNKNOWN, field_scopes
 from .research_history import canonical
 
 VERSION = "research-comparison-1.0"
@@ -41,6 +41,23 @@ def _sources(check):
     return sorted({(row.get("source_id") or "", row.get("source_url") or "") for row in check["evidence"]})
 
 
+def unknown_label(value):
+    return not isinstance(value, str) or value.strip().lower() in UNKNOWN
+
+
+def missing_market_basis(check):
+    """Legacy alerts must identify the market and, for closes, the price basis."""
+    required = ("market", "price_unit", "price_basis") if check["rule_id"] == "price_change" else ("market",)
+    for row in check["evidence"]:
+        for key in required:
+            value = row.get(key)
+            if key == "price_unit" and value == "source_reported":
+                continue
+            if unknown_label(value):
+                return True
+    return not check["evidence"]
+
+
 def _rule_diff(rule, before_report, before, after_report, after):
     result = {"rule_id": rule, "title": RULES[rule][1], "category": RULES[rule][0],
               "before": before, "after": after, "comparable": False,
@@ -59,14 +76,11 @@ def _rule_diff(rule, before_report, before, after_report, after):
     if RULES[rule][0] == "price_volume" and before["status"] in EVALUATED and after["status"] in EVALUATED:
         field = "close" if rule == "price_change" else "volume_shares"
         units = ("price_unit", "price_currency", "price_basis") if field == "close" else ("volume_unit",)
-        required = ("market", "price_unit", "price_basis") if field == "close" else ("market",)
         def identities(check):
             return {(row.get("market"), row.get("normalization_version"), *(row.get(k) for k in units),
                      field_scopes(row).get(field, row.get("trading_scope"))) for row in check["evidence"]}
         a_id, b_id = identities(before), identities(after)
-        if not a_id or not b_id or any(
-                any(row.get(k) is None for k in required)
-                for check in (before, after) for row in check["evidence"]):
+        if missing_market_basis(before) or missing_market_basis(after):
             result.update(transition="definition_unknown", reason="legacy_price_basis_not_recorded")
             return result
         if a_id != b_id or len(a_id) != 1:
