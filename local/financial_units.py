@@ -8,14 +8,12 @@ from __future__ import annotations
 import copy
 import hashlib
 from pathlib import Path
-import re
-from urllib.parse import urlsplit
 
-from .financial_definitions import financial_definition
+from .financial_definitions import MONTHLY_SOURCES, MONTHLY_VERSION as VERSION, financial_definition
+from .monthly_policy import monthly_scale, validate_references
 from .research_history import strict_json
 from .safety import guarded_private_path
 
-VERSION = 'official-monthly-twd-v1'
 MAX_EVIDENCE_BYTES = 32 * 1024 * 1024
 
 
@@ -38,28 +36,18 @@ def apply_unit_evidence(payload, evidence_path):
         key = tuple(d.get(k) for k in ('source_id','stock_id','period_end'))
         if key in verified or key not in rows:
             raise ValueError('duplicate or unused financial unit decision')
-        if d['source_id'] not in ('twse_monthly_revenue','tpex_monthly_revenue') or d.get('raw_snapshot_sha256') != snapshots.get(d['source_id']):
+        if d['source_id'] not in MONTHLY_SOURCES or d.get('raw_snapshot_sha256') != snapshots.get(d['source_id']):
             raise ValueError('financial unit raw snapshot mismatch')
         if (d.get('raw_unit') != 'TWD_thousands' or d.get('currency') != 'TWD' or
                 d.get('statement_scope') not in ('consolidated','separate') or d.get('report_basis') != 'single_period'):
             raise ValueError('unsupported financial unit definition')
         references = d.get('references')
-        if not isinstance(references, list) or not 1 <= len(references) <= 10:
-            raise ValueError('financial unit decision requires reference evidence')
+        validate_references(references, d['raw_snapshot_sha256'])
         for reference in references:
             relative = Path(reference['path'])
-            if relative.is_absolute() or '..' in relative.parts:
-                raise ValueError('unsafe financial evidence path')
             target = guarded_private_path(path.parent/relative)
             if not target.is_relative_to(path.parent):
                 raise ValueError('unsafe financial evidence path')
-            url = urlsplit(reference.get('url',''))
-            if url.scheme != 'https' or not url.hostname or not reference.get('locator'):
-                raise ValueError('financial evidence requires HTTPS URL and locator')
-            if not re.fullmatch('[0-9a-f]{64}',reference.get('sha256','')):
-                raise ValueError('invalid financial evidence hash')
-            if reference['sha256'] == d['raw_snapshot_sha256']:
-                raise ValueError('financial evidence must be independent of the source CSV')
             remaining = MAX_EVIDENCE_BYTES - read_bytes
             if not target.is_file() or target.stat().st_size > remaining:
                 raise ValueError('financial evidence byte budget exceeded or invalid reference file')
@@ -76,20 +64,20 @@ def apply_unit_evidence(payload, evidence_path):
         d = verified.get((row['source_id'],row['stock_id'],row['period_end']))
         if d is None:
             continue  # No decision means no inferred currency, scope or conversion.
-        amount = row['metric'] == 'monthly_revenue'
-        row.update(raw_value=row['value'], raw_unit=d['raw_unit'] if amount else row['unit'],
+        raw_unit, unit, multiplier = monthly_scale(row['metric'])
+        row.update(raw_value=row['value'], raw_unit=raw_unit,
                    normalization_version=VERSION, currency=d['currency'],
                    statement_scope=d['statement_scope'], consolidation=d['statement_scope'],
                    report_basis=d['report_basis'], value_basis=d['report_basis'],
-                   normalization={'multiplier':1000 if amount else 1,
+                   normalization={'multiplier':multiplier,
                        'raw_snapshot_sha256':d['raw_snapshot_sha256'],
                        'evidence_manifest_sha256':manifest_sha,
                        'references':copy.deepcopy(d['references'])})
-        if amount:
+        if unit == 'TWD':
             if type(row['value']) is not int:
                 raise ValueError('TWD thousand conversion requires exact integer source amount')
-            row['value'] *= 1000
-            row['unit'] = 'TWD'
+            row['value'] *= multiplier
+            row['unit'] = unit
     result['metadata'].update(normalization_version=VERSION,
         unit_policy='Only evidence-bound rows converted from TWD thousands; unreviewed rows retain source_reported.',
         unit_evidence_sha256=manifest_sha,

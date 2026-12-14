@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 
 from .quarterly_observations import check_same_observation, missing_cells, quarterly_receipt
 from .dates import iso_date, timestamp
-from .financial_definitions import financial_definition
+from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
+from .monthly_policy import has_monthly_source, validate_monthly_versions
 from .source_revisions import (RevisionTarget, activation, observation_rank, observed_records,
                                record_available_at, record_key, revision_entry, validate_envelope)
 
@@ -172,9 +173,71 @@ def matches_reobserved_revision(payload, prior, prior_bytes):
     return canonical({**payload, "metadata": metadata}) == prior_bytes
 
 
+def compatible_stock(first, second):
+    """At a tied observation only an identical compact identity can omit company provenance."""
+    if canonical(first) == canonical(second):
+        return first
+    compact, company = sorted((first, second), key=len)
+    if (set(compact) == {'stock_id', 'ticker', 'market', 'name'}
+            and company.get('source_id') in COMPANY_SOURCES
+            and all(company.get(k) == v for k, v in compact.items())):
+        return company
+    raise ValueError('conflicting same-time revision of stock identity')
+
+
+def monthly_observation_keys(data):
+    for stock in data['stocks']:
+        yield ('stock', stock['stock_id']), stock
+    for source in data.get('sources', []):
+        yield ('source', source['source_id']), source
+    for doc in data.get('documents', []):
+        yield ('documents', doc['document_id']), doc
+    for row in data.get('financial_metrics', []):
+        if row['source_id'] in MONTHLY_SOURCES:
+            yield ('financial_metrics', record_key('financial_metrics', row)), row
+
+
+def check_monthly_observation(incoming, prior, observed, prior_observed):
+    """Preserve replay ordering without letting an unrelated receipt rerank revenue."""
+    for key, row in monthly_observation_keys(prior):
+        if key not in incoming:
+            continue
+        current = incoming[key]
+        group = key[0]
+        same_time = observed == prior_observed
+        if group in ('documents', 'financial_metrics'):
+            monthly = row['source_id'] in MONTHLY_SOURCES and current['source_id'] in MONTHLY_SOURCES
+            if not same_time and not monthly:
+                continue
+            available = record_available_at(group, current)
+            previous = record_available_at(group, row)
+            if available != previous:
+                if not same_time and (observed > prior_observed) != (available > previous):
+                    raise ValueError('batch order contradicts monthly revenue receipt order')
+                continue
+        elif not same_time:
+            continue
+        if group == 'stock':
+            compatible_stock(row, current)
+        elif canonical(row) != canonical(current):
+            raise ValueError('conflicting same-time revision of monthly revenue')
+
+
+def check_financial_origins(incoming, data, *, collect=False):
+    """Enforce one source per financial key across monthly and quarterly imports."""
+    for row in observed_records('financial_metrics', data):
+        key = record_key('financial_metrics', row)
+        sid = row['source_id']
+        if key in incoming and incoming[key] != sid:
+            raise ValueError('multiple sources for one metric require an explicit reconciliation policy')
+        if collect:
+            incoming[key] = sid
+
+
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:
     """Append one immutable snapshot under a savepoint; caller commits."""
     quality = validate_payload(payload)
+    validate_monthly_versions(payload)
     recorded = utc_now()
     if timestamp(quality["observed_at"]) > timestamp(recorded):
         raise ValueError("observation timestamp is in the future")
@@ -195,7 +258,7 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
         numeric_stocks = {row['stock_id'] for row in payload.get('financial_metrics', [])}
         missing_only = {(row['source_id'], row['stock_id'], row['period_end'])
                         for row in missing_cells(payload) if row['stock_id'] not in numeric_stocks}
-        version = payload['metadata'].get('normalization_version')
+        definitions = source_definitions(payload)
         schema = conn.execute("PRAGMA user_version").fetchone()[0]
         if schema not in (0, 1):
             raise ValueError('unsupported research ledger schema')
@@ -212,6 +275,11 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
             if count > MAX_REPLAY_SNAPSHOTS or size > MAX_INPUT_BYTES or read_bytes > MAX_REPLAY_BYTES:
                 raise ValueError('normalization ledger inspection budget exceeded')
 
+        incoming = None
+        has_monthly = has_monthly_source(payload)
+        origins = {}
+        if target is None:
+            check_financial_origins(origins, payload, collect=True)
         prior_rows = conn.execute("SELECT sha256,observed_at,recorded_at,payload_json FROM research_snapshots "
                                   "ORDER BY observed_at,recorded_at,sha256")
         for sha, observed, registered, prior_body in prior_rows:
@@ -237,8 +305,22 @@ def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_re
                 old = sha, registered, validate_payload(prior)
             if target and old is None:
                 target.inspect(sha, observed, prior, timestamp(recorded))
-            if prior['metadata'].get('normalization_version') != version:
+            previous = source_definitions(prior)
+            if any(definitions[key] != previous[key] for key in definitions.keys() & previous.keys()):
                 raise ValueError('normalization version changed; use a separate ledger and output root')
+            if target is None and 'source_revision' not in prior and sha != checksum:
+                prior_monthly = has_monthly_source(prior)
+                includes_monthly = has_monthly or prior_monthly
+                mixed_versions = (payload['metadata'].get('normalization_version')
+                                  != prior['metadata'].get('normalization_version'))
+                if origins and (includes_monthly or mixed_versions):
+                    check_financial_origins(origins, prior)
+                same_batch_time = observed == quality['observed_at']
+                if (includes_monthly and same_batch_time) or (has_monthly and prior_monthly):
+                    if incoming is None:
+                        incoming = dict(monthly_observation_keys(payload))
+                    check_monthly_observation(incoming, prior, timestamp(quality['observed_at']),
+                                              timestamp(observed))
         if missing_only:
             raise ValueError('no numeric observation for ' + ', '.join(sorted(key[1] for key in missing_only)))
         if target and old is None:
@@ -289,6 +371,11 @@ notices control corrections, withdrawals and republications of managed records.
         prior = ranks.get((group, key))
         facts = canonical(item) if facts is None else canonical(facts)
         if prior and rank == prior[0] and facts != prior[1]:
+            if group == 'stocks':
+                item = compatible_stock(selected[group][key], item)
+                selected[group][key] = copy.deepcopy(item)
+                ranks[group, key] = rank, canonical(item)
+                return
             raise ValueError("conflicting same-time revision; reconcile source observations")
         if prior is None or rank > prior[0]:
             ranks[group, key] = (rank, facts)
