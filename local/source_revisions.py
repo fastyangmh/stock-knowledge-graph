@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from itertools import chain
 
+from .announcement_evidence import announcement_records, document_rank
 from .dates import timestamp
 from .quarterly_observations import (audit_quarterly_facts, cashflow_input, missing_cells,
                                      observation_rank, validate_quarterly_replacement)
@@ -120,7 +121,7 @@ class RevisionTarget:
         self.target_scope = None
         self.version = None
 
-    def inspect(self, sha, observed, prior, now):
+    def inspect(self, sha, observed, registered, prior, now):
         if sha == self.notice['target_snapshot_sha256'] and not any(
                 same_source(source, self.source) for source in prior.get('sources', [])):
             raise ValueError('source revision origin differs from target source')
@@ -150,17 +151,21 @@ class RevisionTarget:
             if self.latest_notice:
                 continue
             rank = observation_rank(timestamp(observed), available, record)
+            if self.group == 'documents':
+                locator = announcement_records(prior).get(record['document_id'])
+                rank = document_rank(locator, timestamp(observed), available, timestamp(registered))
             if self.rank == rank and self.latest_record != record:
                 raise ValueError('conflicting same-time revision target')
             if self.rank is None or rank > self.rank:
                 self.rank, self.latest_record = rank, record
+                self.latest_observed = timestamp(observed)
                 self.version, self.target_scope = sha, record_scope(self.group, record)
 
     def verify(self):
         if self.version != self.notice['target_snapshot_sha256'] or self.target_scope != self.stock_ids:
             raise ValueError('unknown, stale or conflicting revision target or stock coverage')
         validate_transition(self.notice, self.activation, self.latest_notice, self.latest_activation)
-        prior_observed = self.latest_observed or (self.rank and self.rank[0])
+        prior_observed = self.latest_observed
         if prior_observed and self.observed < prior_observed:
             raise ValueError('revision observation precedes target')
 

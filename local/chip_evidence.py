@@ -1,8 +1,6 @@
 """Check daily TPEx chip observations before admission and during replay."""
 
 import base64
-from contextlib import closing
-import sqlite3
 
 from .chip_import import project
 from .dates import timestamp
@@ -58,83 +56,3 @@ def chip_receipt(payload):
         raise ValueError('chip projection differs from original CSV')
     receipt, = meta['source_snapshots']
     return (spec.source_id, timestamp(meta['observed_at'])), receipt['sha256']
-
-
-def chip_path(sha):
-    return f'chips/{sha}.json'
-
-
-def chip_node(node):
-    return node.get('source_id') in CHIP_SOURCES or node['id'].startswith(NODE_PREFIXES)
-
-
-def _audit_visible_nodes(graphs, payload, manifest):
-    used = set()
-    documents = {'doc:' + d['document_id']: d for d in payload['documents']}
-    stocks = {'stock:' + s['stock_id']: s for s in payload['stocks']}
-    for graph in graphs.values():
-        for node in graph['nodes']:
-            key = node['id']
-            if not chip_node(node):
-                continue
-            used.add(node.get('source_id'))
-            if key in stocks:
-                row = stocks[key]
-                expected = dict(type='stock', label=row['name'], ticker=row['ticker'])
-            elif key in documents:
-                row = documents[key]
-                expected = dict(type=row['doc_type'], label=row['title'], description=row['content'][:240])
-                for field in ('input_snapshot_sha256', 'registered_at', 'available_at', 'published_at', 'availability_basis'):
-                    expected[field] = row[field]
-            else:
-                raise ValueError('chip graph node has no archived observation')
-            for field in ('source_id', 'source_url', 'attribution', 'license_url'):
-                expected[field] = row[field]
-            if any(node.get(field) != value for field, value in expected.items()):
-                raise ValueError('chip graph node differs from archived observation')
-
-    fields = ('source_id', 'provider', 'url', 'license_type')
-    expected_sources = [{key: row[key] for key in fields} for row in payload['sources'] if row['source_id'] in used]
-    if [s for s in manifest.get('sources', []) if s['source_id'] in CHIP_SOURCES] != expected_sources:
-        raise ValueError('chip manifest differs from archived observation')
-
-
-def audit_chip_facts(report, facts, captured, digests, graphs, manifest):
-    """Replay only archived chip inputs using the same selection and cutoff rules."""
-    from .research_facts import build_facts
-    from .research_history import TABLE, canonical, replay, strict_json
-
-    snapshots = [s for s in report['quality']['snapshots'] if chip_snapshot(s)]
-    expected = {chip_path(s['sha256']) for s in snapshots}
-    if expected != {path for path in captured if path.startswith('chips/')}:
-        raise ValueError('chip file set mismatch')
-    reported_chip_facts = [f for f in facts['facts'] if f['source_id'] in CHIP_SOURCES or f.get('metric') in METRICS]
-    if not snapshots and not reported_chip_facts:
-        return
-    if canonical(snapshots) != canonical([s for s in facts['normalized_snapshots'] if chip_snapshot(s)]):
-        raise ValueError('chip receipt types differ from report')
-    selected = set()
-    with closing(sqlite3.connect(':memory:')) as conn:
-        conn.execute(TABLE)
-        for snapshot in snapshots:
-            sha = snapshot['sha256']
-            path = chip_path(sha)
-            if digests[path] != sha:
-                raise ValueError('chip capture checksum mismatch')
-            raw = captured[path]
-            payload = strict_json(raw)
-            if not chip_snapshot(payload) or canonical(payload) != raw:
-                raise ValueError('unverified chip contribution')
-            selected.update(s['stock_id'] for s in payload['stocks'] if s['stock_id'] in graphs)
-            conn.execute('INSERT INTO research_snapshots VALUES(?,?,?,?)',
-                         (sha, snapshot['observed_at'], snapshot['recorded_at'], raw.decode()))
-        if not selected:
-            raise ValueError('chip contribution has no selected stock')
-        cutoff = report['known_at']
-        payload, quality = replay(conn, selected, cutoff)
-        if canonical(quality['snapshots']) != canonical(snapshots):
-            raise ValueError('chip snapshot provenance mismatch')
-        _audit_visible_nodes(graphs, payload, manifest)
-        rebuilt = build_facts(payload, quality, selected, cutoff)['facts']
-        if canonical(rebuilt) != canonical(reported_chip_facts):
-            raise ValueError('chip facts differ from original observations')

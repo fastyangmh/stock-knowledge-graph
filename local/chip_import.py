@@ -1,18 +1,16 @@
 """Project a verified single-day TPEx CSV without changing receipt bytes."""
 import argparse
 import base64
-import csv
 from dataclasses import dataclass
 from typing import Callable
 import hashlib
-import io
 import re
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .dates import iso_date, timestamp
 from .official_adapter import report_date
-from .offline_receipt import normalized_destination, read_receipt, verified_capture, write_normalized
+from .offline_receipt import csv_records, normalized_destination, read_receipt, verified_capture, write_normalized
 
 
 @dataclass(frozen=True)
@@ -35,14 +33,6 @@ class DailyReport:
         return self.prefix + str(self.catalog_id)
 
 
-def _csv_records(body, catalog_id):
-    reader = csv.reader(io.StringIO(body.decode('utf-8-sig'), newline=''), strict=True)
-    try:
-        yield from reader
-    except csv.Error as exc:
-        raise ValueError(f'{catalog_id} malformed CSV near line {reader.line_num}') from exc
-
-
 def project(report, manifest, body, trade_date, selection):
     catalog_id = report.catalog_id
     source_id = report.source_id
@@ -51,7 +41,7 @@ def project(report, manifest, body, trade_date, selection):
     observed = timestamp(receipt['received_at']).isoformat()
     if target > timestamp(observed).astimezone(ZoneInfo('Asia/Taipei')).date():
         raise ValueError(f'{catalog_id} trading date follows receipt')
-    reader = _csv_records(body, catalog_id)
+    reader = csv_records(body, catalog_id)
     if next(reader, None) != report.columns:
         raise ValueError(f'unsupported {catalog_id} CSV header')
     origin = dict(source_id=source_id, source_url=source['dataset_url'],
