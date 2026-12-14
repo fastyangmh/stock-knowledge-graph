@@ -6,7 +6,7 @@ import hashlib
 import sqlite3
 
 from .bundle_audit import catalog
-from .chip_evidence import CATALOG_ID, chip_receipt
+from .chip_evidence import CATALOG_IDS, chip_receipt
 from .offline_receipt import response_name
 from .dates import timestamp
 from .event_study import analyze
@@ -97,7 +97,8 @@ def ledger_sources(root, conn, refs):
         owner = f"ledger.db#{sha}"
         meta = payload["metadata"]
         if chip_receipt(payload):
-            refs.require_capture(owner, meta, response_name(CATALOG_ID))
+            source, = meta["source_snapshots"]
+            refs.require_capture(owner, meta, response_name(CATALOG_IDS[source["dataset_id"]]))
         else:
             for entry in meta.get("source_snapshots", []):
                 refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))
