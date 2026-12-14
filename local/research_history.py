@@ -47,9 +47,10 @@ def canonical(value, *, max_bytes=None) -> bytes:
     return bytes(result)
 
 
-def strict_json(body: bytes) -> dict:
-    if not body or len(body) > MAX_INPUT_BYTES:
-        raise ValueError("normalized input is empty or exceeds 32 MiB")
+def strict_json_value(body: bytes, *, max_bytes=MAX_INPUT_BYTES):
+    if not body or len(body) > max_bytes:
+        raise ValueError("normalized input is empty or exceeds 32 MiB" if max_bytes == MAX_INPUT_BYTES
+                         else "JSON is empty or exceeds the size limit")
     def pairs(items):
         result = {}
         for key, value in items:
@@ -59,7 +60,17 @@ def strict_json(body: bytes) -> dict:
         return result
     def invalid(value):
         raise ValueError("nonfinite JSON value: " + value)
-    value = json.loads(body.decode("utf-8-sig"), object_pairs_hook=pairs, parse_constant=invalid)
+    def finite_number(text):
+        number = float(text)
+        if not math.isfinite(number):
+            invalid(text)
+        return number
+    return json.loads(body.decode("utf-8-sig"), object_pairs_hook=pairs,
+                      parse_constant=invalid, parse_float=finite_number)
+
+
+def strict_json(body: bytes) -> dict:
+    value = strict_json_value(body)
     if not isinstance(value, dict):
         raise ValueError("normalized input must be a JSON object")
     return value
