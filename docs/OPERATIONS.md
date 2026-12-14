@@ -134,3 +134,51 @@ uv run --locked python -m local.bundle_audit --root "$p/restore-01/runs"
 - 成功退出 0，驗證失敗退出 1，參數用法錯誤退出 2。封存目錄含 `manifest.json` 和 `payload/`。還原只展開 payload，含 `ledger.db`、`runs/`、`inputs/` 與選用的 `raw/`、`config/`、`events/`、`prices.db` 和 `prices/`。核對逐檔雜湊、SQLite 完整性、研究圖譜、ledger 截止重播及指定事件的輸入和結果。事件可早於後續研究版本。只重播所列報告，不能發現未提供的外部檔案或證明內容真偽。封存不含數位簽章或加密。
 - `create` 的 `--max-runs`、`--max-mib` 預設為 50、256，上限 500、4096，控制研究目錄稽核範圍。驗證與還原沿用清單內的預算。沿用 ledger 重播上限及單份 JSON 32 MiB 限制。失敗先查容量、連結、重名、暫存殘留、缺件及並行寫入。停止寫入後另選新位置重試，保留原件。
 - 實際部署應將整個封存目錄複製到受控獨立媒體，在該處重跑 verify，還原到空白位置，核對 latest、圖譜、事件與設定後才考慮人工切換。WSL2 ext4 測過已提交 WAL、寫入中斷與同名競爭。發布目錄需要檔案系統支援不覆寫的原子更名。NAS、跨機、斷電持久性和災難復原時間仍待實測。
+
+## 量測私有精確搜尋容量
+
+[M5-03](../.scratch/m5-private-operations/issues/03-scale.md) 使用三檔合成股票、三語合成短文、
+固定 seed，以及 `local.model_check` 已核實的完整離線模型目錄（含 `model-provenance.json`、
+`snapshot/`）。在 Linux 專用環境由專案根目錄執行。預先備妥 Playwright 及 Chromium，
+以 `CHROMIUM` 指定可執行檔。僅瀏覽器步驟需要原始 Cytoscape CDN。
+選用新的私有目錄，模型快取與輸出須分開。
+
+```bash
+root=$(mktemp -d local/private/scale-XXXXXXXX)
+for mode in first repeat
+do
+  uv run --locked --offline python -m local.capacity_benchmark \
+    --model-cache local/private/model-cache --output "$root/$mode" \
+    --sizes 32 128 512 --seed 20261119 --max-pairs 130816 || exit 1
+done
+uv run --locked --offline --with playwright==1.66.0 python scripts/capacity_browser.py \
+  --chromium "$CHROMIUM" --benchmark "$root/first" --output "$root/first/browser.json"
+```
+
+每次量測會先檢查所有規模的單次配對上限與研究輸入大小，再驗證權重，建立新的輸出目錄。
+每個規模各有獨立 ledger 與研究目錄。先從空向量快取啟動，下一個程序重用已存向量和圖譜。
+兩者都使用本機權重檔。作業系統檔案快取可能已熱。計時範圍如下。
+
+| 記錄 | 內容 |
+| --- | --- |
+| `summary.json` | seed、規模、命令、硬體、軟體與 Git 版本、lock、模型證明與輸入雜湊、各階段及全排序結果 |
+| `<規模>/cold.json`、`hot.json` | 研究版本與報告雜湊、工作量、當次模型載入及編碼經過秒數、精確配對程序 CPU 秒數 |
+| `process_seconds`、`research_seconds` | 父程序從啟動子程序至結束的時間，以及子程序內研究入口時間。父程序的權重核驗與獨立比對另計 |
+| `peak_rss_bytes`、`user_cpu_seconds`、`system_cpu_seconds` | 研究完成時該子程序的最大常駐記憶體與累計 CPU。RSS 以 Linux KiB 換算 bytes |
+| `bundle_json_bytes`、`display_json_bytes` | 研究版本所有 JSON 和其中展示目錄的 JSON，未含 SQLite |
+| `browser.json` | 每規模取熱跑版本，由私有 loopback 首開及同一瀏覽環境再開兩次。從導覽計至 1000 圖譜狀態與畫布就緒。另列圖檔及 CDN 資源計時、HTTP、原生 fetch 及版本證據 |
+
+驗收時逐版核對報告與資料庫雜湊。從 SQLite 讀取已存的 float32 文件向量，獨立以 NumPy
+float64 正規化、計餘弦、套用門檻 0.65，逐文件全排序取前 10，平手依文件 ID，最後取無向聯集。
+檢查少邊、多邊、recall 及六位小數分數誤差（最多 0.00000051）。無預期邊時 recall 留空。
+這項比對只驗文件配對，與語意相關性、股票彙整分數和投資效果分開。瀏覽器會先核對成對的冷熱結果、
+合成輸入與研究版本。只載入展示子圖。原始 CDN 版本或雜湊不符、無法連線時須另行重驗，
+不得關閉憑證驗證或替換傳輸。
+
+成功退出 0。失敗時保留已建立的檔案，另選新目錄重跑。使用一般 Python 模式，瀏覽器工具會拒絕停用斷言的最佳化模式。
+基準輸出和瀏覽器報告須放在研究版本目錄外。若上層有 `model-provenance.json`、`latest.json` 或同時有 `report.json` 和 `graph.db`，工具會停止。
+在相似 WSL 環境與同類短文，先採已量到的 512 份、130,816 對作為起點。
+一般研究可明示 `--max-pairs 130816`。現有 2,000,000 對預設僅為計數護欄。
+候選只需 O(NK) 儲存，精確配對仍計算 N(N−1)/2 對。規模、文件長度、模型、硬體或可用作業時間
+及記憶體改變時先重測。精確模式無法達標再另評候選分群或 ANN 的召回、誤差、索引版本、
+增刪修訂、快取失效與相容性。本次沒有新增索引或變更一般研究預設。
