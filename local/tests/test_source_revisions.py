@@ -46,6 +46,12 @@ class SourceRevisionTests(unittest.TestCase):
         bundle = audit_bundle(self.runs, report['run'])
         return [fact['value'] for fact in bundle.facts['facts']]
 
+    def test_market_news_cannot_support_an_issuer_withdrawal(self):
+        data = self.notice(self.original)
+        data['source_revision']['source_reference'] = 'https://data.gov.tw/dataset/11546'
+        with self.assertRaisesRegex(ValueError, 'news'):
+            self.submit(data, enable_source_revisions=True)
+
     def test_withdrawal_replays_at_local_cutoff_and_old_bundle_remains_intact(self):
         old_report = self.runs / self.original['run'] / 'report.json'
         old_hash = hashlib.sha256(old_report.read_bytes()).hexdigest()

@@ -8,9 +8,10 @@ import sqlite3
 from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
+from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, exclude_news_references, news_reference, validate_news
 from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
-from .dates import timestamp
+from .dates import analysis_cutoff, timestamp
 from .event_study import analyze
 from .market_graph import HistoryBudget, read_prices
 from .market_prices import FEEDS, encode_json, source_info
@@ -45,7 +46,7 @@ def read_database(path):
     return conn
 
 
-OFFLINE_CATALOGS = {**CATALOG_IDS, **ANNOUNCEMENTS, **INDUSTRIES}
+OFFLINE_CATALOGS = {**CATALOG_IDS, **ANNOUNCEMENTS, **INDUSTRIES, **NEWS_CATALOGS}
 
 
 class References:
@@ -94,6 +95,8 @@ def ledger_sources(root, conn, refs):
         if size > MAX_INPUT_BYTES or count > MAX_REPLAY_SNAPSHOTS or total > MAX_REPLAY_BYTES:
             raise ValueError("ledger exceeds supported replay budget")
     snapshots = {}
+    news = NewsIndexes()
+    first_stock = first_news = None
     for sha, observed, recorded, text in conn.execute(
             "SELECT sha256, observed_at, recorded_at, payload_json FROM research_snapshots"):
         body = text.encode("utf-8")
@@ -102,7 +105,18 @@ def ledger_sources(root, conn, refs):
         payload = strict_json(body)
         owner = f"ledger.db#{sha}"
         meta = payload["metadata"]
-        if chip_receipt(payload) or announcement_receipt(payload, conn) or industry_receipt(payload):
+        is_news = validate_news(payload)
+        registered = timestamp(recorded)
+        if is_news:
+            received = timestamp(meta['observed_at'])
+            if observed != received.isoformat(timespec='microseconds') or received > analysis_cutoff(recorded):
+                raise ValueError('news ledger time differs from acquisition or registration')
+            first_news = min(first_news or registered, registered)
+        elif payload.get('stocks') and 'source_revision' not in payload:
+            first_stock = min(first_stock or registered, registered)
+        news.check(payload, sha, observed)
+        if (is_news or chip_receipt(payload)
+                or announcement_receipt(payload, conn) or industry_receipt(payload)):
             refs.require_capture(owner, meta)
         else:
             for entry in meta.get("source_snapshots", []):
@@ -121,7 +135,9 @@ def ledger_sources(root, conn, refs):
                     target = relative_target(receipt, document["path"])
                     refs.require_file(receipt, "reference_sha256", document["sha256"], {"raw"}, path=target)
         snapshots[sha] = (observed, recorded)
-    return snapshots
+    if first_news and (not first_stock or first_news < first_stock):
+        raise ValueError('news predates all registered stock history')
+    return snapshots, news.news_hashes()
 
 
 def observation_key(source_id, market, symbol, day, observed, raw, record, source, acquisition):
@@ -191,7 +207,7 @@ def check_receipts(root, files, refs):
     return observations
 
 
-def price_sources(root, refs, observations):
+def price_sources(root, refs, observations, news_hashes):
     with closing(read_database(root / "prices.db")) as conn:
         rows = conn.execute("SELECT source_id, market, symbol, trade_date, observed_at, raw_sha256, record_json, "
                             "source_json, acquisition "
@@ -199,8 +215,10 @@ def price_sources(root, refs, observations):
         for source, market, symbol, trade_date, observed, sha, text, source_json, acquisition in rows:
             refs.require_file("prices.db", "raw_sha256", sha, {"price_snapshot"}, path=f"prices/{source}/{sha}.csv")
             record = strict_json(text.encode())
-            key = observation_key(source, market, symbol, trade_date, observed, sha, record,
-                                  strict_json(source_json.encode()), acquisition)
+            provenance = strict_json(source_json.encode())
+            if sha in news_hashes or news_reference(record, news_hashes) or news_reference(provenance, news_hashes):
+                raise ValueError('news cannot support a market observation')
+            key = observation_key(source, market, symbol, trade_date, observed, sha, record, provenance, acquisition)
             if key not in observations:
                 raise ValueError("price observation lacks matching receipt or legacy report")
             refs.record("prices.db", "receipt_sha256", *observations[key])
@@ -320,11 +338,13 @@ def audit(root, files, *, max_runs, max_mib):
     observations = check_receipts(root, files, refs)
     latest = summary["latest"]
     refs.record("runs/latest.json", "report_sha256", bundles[latest].report_sha256, f"runs/{latest}/report.json")
-    if (root / "prices.db").exists():
-        price_sources(root, refs, observations)
     with closing(read_database(root / "ledger.db")) as conn:
-        snapshots = ledger_sources(root, conn, refs)
+        snapshots, news_hashes = ledger_sources(root, conn, refs)
+        if (root / "prices.db").exists():
+            price_sources(root, refs, observations, news_hashes)
         for bundle in bundles.values():
+            if news_hashes:
+                exclude_news_references(bundle.graphs, bundle.manifest, bundle.facts, news_hashes)
             check_bundle(root, bundle, conn, snapshots, refs)
     events = [entry["path"] for entry in files if entry["class"] == "event_report"]
     for path in events:

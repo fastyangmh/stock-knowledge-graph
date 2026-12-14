@@ -92,12 +92,17 @@ class QuarterlyImportTests(unittest.TestCase):
         eps = json.loads(self.output.read_text())['financial_metrics'][-1]
         self.assertEqual((eps['unit'], eps['report_basis']), ('TWD_per_share', 'single_period'))
 
-    def reviewed_income(self, value, reviewed_at):
+    def test_market_news_is_not_an_issuer_review(self):
+        with self.assertRaisesRegex(ValueError, 'news'):
+            self.reviewed_income('-123', self.entry['received_at'], 'https://openapi.twse.com.tw/v1/news/newsList')
+        self.assertFalse(self.output.exists())
+
+    def reviewed_income(self, value, reviewed_at, url='https://issuer.example/q3.pdf'):
         path = self.root/'review.json'
         review = dict(schema_version='quarterly-review-v1', dataset=91998,
                       raw_sha256=self.entry['sha256'], reviewed_at=reviewed_at, rows=[
                           dict(stock_id='TW:1234', period_end='2020-09-30', statement_scope='consolidated',
-                               reference_url='https://issuer.example/q3.pdf', source_field='營業利益（損失）',
+                               reference_url=url, source_field='營業利益（損失）',
                                raw_unit='TWD_thousands', reference_unit='TWD_thousands', reference_value=value,
                                report_basis='cumulative', locator='p.3 operating income')])
         path.write_text(json.dumps(review))
