@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 from .announcement_evidence import ANNOUNCEMENT_SOURCES
+from .industry_evidence import CLASSIFICATION, INDUSTRY_SOURCES, LOCATION
 from .dates import iso_date, timestamp
 import sqlite3
 from datetime import datetime, timezone
@@ -68,8 +69,8 @@ def import_payload(conn, payload):
         (sid,s["ticker"],s["market"],s["name"],s.get("industry"),now()))
         fields = ("source_id", "source_url", "license_url", "attribution", "universe_ids",
                   "universe_memberships", "universe_group", "universe_as_of")
-        if s.get("source_id") in ANNOUNCEMENT_SOURCES:
-            fields += ("raw_sha256", "row_number", "source_column")
+        if s.get("source_id") in ANNOUNCEMENT_SOURCES + INDUSTRY_SOURCES:
+            fields += LOCATION
         props = {"ticker": s["ticker"], "industry": s.get("industry"), **{k: s[k] for k in fields if k in s}}
         upsert_node(conn, "stock:"+sid, "stock", s["name"], sid, props=props)
     for s in payload.get("sources",[]):
@@ -92,6 +93,8 @@ def import_payload(conn, payload):
         for key in ("source_url","license_url","attribution","period_end","unit","availability_basis","source_report_date","registered_at","input_snapshot_sha256"):
             if key in d:
                 props[key]=d[key]
+        if d.get('source_id') in INDUSTRY_SOURCES:
+            props.update({key: d[key] for key in CLASSIFICATION})
         upsert_node(conn,"doc:"+did,d["doc_type"],d["title"],document_id=did,props=props)
         # A provided stock_ids list replaces that document's links; an absent field preserves them.
         if "stock_ids" in d:
