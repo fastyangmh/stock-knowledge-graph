@@ -38,3 +38,17 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 本次已讀取官方 metadata 與授權頁，並使用官方欄位名稱建立**虛構測試資料**。下載／轉換流程經模擬 HTTP、SHA256 完整性、SQLite 及 JSON 測試；執行環境未成功連線下載官方 CSV 全檔，因此不能標示為已完成 live integration。下一次真實下載若遇欄位變動、空表、編碼差異或權限拒絕，應停止並更新映射，不以測試資料補空缺。
 
 上櫃公司行為的私有重播可讀 11633 已保存的原始 CSV 與收據。`local/official_datasets.json` 登錄為停用的離線來源。各類商品、可查期間及來源限制見[價格區間說明](PRICE_ACTION_REVIEW.md)。[官方資料集](https://data.gov.tw/dataset/11633)
+
+## 季度綜合損益表
+
+2026-12-14 分別核對下列政府資料開放平臺目錄，提供機關為金融監督管理委員會證券期貨局。
+各資料集採 [政府資料開放授權條款第 1 版](https://data.gov.tw/license)，保留署名。
+[映射與重播方式](QUARTERLY_STATEMENTS.md)。四筆登錄均限已保存原件的離線私有研究，
+不開啟 collector 或再發布。發行人季報只作閱覽與必要欄位核對，不匯入全文。
+
+| 資料集 | 對應 CSV |
+| --- | --- |
+| [上市一般業 91998](https://data.gov.tw/dataset/91998) | [t187ap06_L_ci](https://mopsfin.twse.com.tw/opendata/t187ap06_L_ci.csv) |
+| [上櫃一般業 94853](https://data.gov.tw/dataset/94853) | [t187ap06_O_ci](https://mopsfin.twse.com.tw/opendata/t187ap06_O_ci.csv) |
+| [上市金融業 91995](https://data.gov.tw/dataset/91995) | [t187ap06_L_basi](https://mopsfin.twse.com.tw/opendata/t187ap06_L_basi.csv) |
+| [上市保險業 92000](https://data.gov.tw/dataset/92000) | [t187ap06_L_ins](https://mopsfin.twse.com.tw/opendata/t187ap06_L_ins.csv) |
