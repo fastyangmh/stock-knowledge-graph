@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from .collect_official import atomic_bytes
 from .dates import timestamp
 from .official_adapter import csv_rows, number, report_date
-from .quarterly_income import ADDITIONAL_FIELDS, SOURCES
+from .quarterly_sources import SOURCES, registered_dataset
 from .quarterly_observations import period_end
 from .quarterly_review import apply_review
 from .research import guarded
@@ -32,14 +32,11 @@ def load_source(manifest, dataset):
     if len(entries) != 1:
         raise ValueError(f'{dataset}: expected one acquisition entry')
     entry = entries[0]
-    market, sector, statement, fields = SOURCES[dataset]
+    spec = SOURCES[dataset]
     sid = f'mops_{dataset}'
-    registry = strict_json_value(Path(__file__).with_name('official_datasets.json').read_bytes())
-    reviews = [r for r in registry if r['dataset_id'] == sid and r.get('license_reviewed') is True
-               and r.get('usage') == 'offline_saved_receipt_only']
-    if len(reviews) != 1:
+    registered = registered_dataset(sid)
+    if registered.get('license_reviewed') is not True or registered.get('usage') != 'offline_saved_receipt_only':
         raise ValueError(f'{dataset}: expected one approved offline registry entry')
-    registered = reviews[0]
     catalog = registered['dataset_url']
     resource = registered['resource_url']
     if (type(entry.get('id')) is not int or type(entry.get('bytes')) is not int
@@ -50,25 +47,22 @@ def load_source(manifest, dataset):
     checksum = hashlib.sha256(raw).hexdigest()
     if checksum != entry.get('sha256') or len(raw) != entry.get('bytes'):
         raise ValueError(f'{dataset}: raw checksum/size mismatch')
-    source = dict(source_id=sid, provider=registered['provider'], url=catalog, resource_url=resource,
-                  license_type='OGDL-1.0', license_url=registered['license_url'],
-                  attribution=registered['attribution'], market=market,
-                  sector=sector, statement=statement)
+    source = spec.identity(sid)
     try:
         records = csv_rows(raw, strict=True)
     except csv.Error as exc:
         raise ValueError(f'{dataset}: invalid CSV: {exc}') from exc
-    return records, source, fields, timestamp(entry['received_at']), checksum
+    return records, source, spec, timestamp(entry['received_at']), checksum
 
 
 def normalize(manifest, dataset, symbols):
     selected = validate_symbols(symbols)
-    rows, source, fields, received, checksum = load_source(manifest, dataset)
-    required = {'出表日期', '年度', '季別', '公司代號', '公司名稱', *fields}
+    rows, source, spec, received, checksum = load_source(manifest, dataset)
+    required = {'出表日期', '年度', '季別', '公司代號', '公司名稱', *spec.fields}
     absent = required.difference(rows[0])
     if absent:
         raise ValueError(f'{dataset}: missing quarterly fields: ' + ', '.join(sorted(absent)))
-    required.update(ADDITIONAL_FIELDS[source['sector']])
+    required.update(spec.additional_fields)
     unknown = rows[0].keys() - required
     if unknown:
         raise ValueError(f'{dataset}: unknown quarterly fields: ' + ', '.join(sorted(unknown)))
@@ -105,7 +99,7 @@ def normalize(manifest, dataset, symbols):
                               published_at=received.isoformat(), available_at=received.isoformat(),
                               availability_basis='observed_at_retrieval_not_original_publication',
                               source_report_date=reported.isoformat(), **provenance))
-        for field, (metric, measure) in fields.items():
+        for field, (metric, measure) in spec.fields.items():
             location = dict(stock_id=stock_id, source_field=field, source_record=index,
                             raw_value=row[field], period_end=period.isoformat())
             try:
@@ -119,9 +113,7 @@ def normalize(manifest, dataset, symbols):
                                 raw_sha256=checksum, normalization_version='mops-quarterly-v1',
                                 source_report_date=reported.isoformat(), source_year=row['年度'],
                                 source_quarter=row['季別'], period_end_basis='calendar_quarter_end',
-                                period_type='quarter', value=value, unit='source_reported',
-                                currency=None, report_basis=None, statement_scope=None,
-                                available_at=received.isoformat()))
+                                period_type='quarter', value=value, **spec.unreviewed_fields(received)))
     if len(periods) > 1 or len(reports) > 1:
         raise ValueError(f'{dataset}: mixed quarterly periods or report dates')
     if stocks.keys() != selected:

@@ -6,12 +6,17 @@ from fractions import Fraction
 from urllib.parse import urlsplit
 
 from .dates import timestamp
+from .quarterly_sources import MOPS
 
 
 def exact_value(value):
     if not isinstance(value, str) or len(value) > 64 or not re.fullmatch(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)', value):
         raise ValueError('quarterly review requires exact decimal text')
     return Fraction(Decimal(value))
+
+
+def cell_key(row):
+    return row['stock_id'], row['period_end'], row['source_field']
 
 
 def apply_review(payload, dataset, body):
@@ -26,14 +31,13 @@ def apply_review(payload, dataset, body):
     reviewed = timestamp(review['reviewed_at'])
     if reviewed < timestamp(snapshot['retrieved_at']):
         raise ValueError('review of this snapshot predates acquisition')
-    candidates = {(r['stock_id'], r['period_end'], r['source_field']): r for r in payload['financial_metrics']}
+    candidates = {cell_key(r): r for r in payload['financial_metrics']}
     rows = review.get('rows')
     if not isinstance(rows, list) or not 1 <= len(rows) <= len(candidates):
         raise ValueError('quarterly review requires identified source cells')
     source = payload['sources'][0]
     for item in rows:
-        key = (item['stock_id'], item['period_end'], item['source_field'])
-        row = candidates.pop(key, None)
+        row = candidates.pop(cell_key(item), None)
         if row is None:
             raise ValueError('unresolved or duplicate quarterly review cell')
         row.update(reviewed_fields(source, row, item, reviewed))
@@ -41,13 +45,15 @@ def apply_review(payload, dataset, body):
 
 
 def reviewed_fields(source, row, item, reviewed):
+    if not all(isinstance(url, str) for url in (item['reference_url'], source['url'], source['resource_url'])):
+        raise ValueError('quarterly review requires text URLs')
     reference = urlsplit(item['reference_url'])
     if (reference.scheme != 'https' or not reference.hostname or reference.username is not None
             or reference.password is not None or reference.hostname.rstrip('.') in
             {urlsplit(source[k]).hostname for k in ('url', 'resource_url')} or
             not isinstance(item['locator'], str) or not item['locator'].strip()):
         raise ValueError('quarterly review requires independent issuer URL and field locator')
-    bases = ('cumulative', 'single_period')
+    bases = MOPS[source['source_id']].review_bases
     if item['statement_scope'] not in ('consolidated', 'separate') or item['report_basis'] not in bases:
         raise ValueError('unsupported reviewed quarterly statement scope or basis')
     scales = ({'TWD_per_share': 1} if row['measure'] == 'per_share' else

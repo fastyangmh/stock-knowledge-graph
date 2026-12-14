@@ -1,4 +1,6 @@
 """Frozen official headers with synthetic data rows for quarterly adapter tests."""
+import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -7,6 +9,20 @@ from local.research import run
 
 
 HEADERS = json.loads((Path(__file__).parent/'fixtures/quarterly_headers.json').read_text())
+
+
+def save_csv(root, dataset, resource, row, *, columns=None, observed='2020-11-10T06:00:00Z'):
+    raw = root / f'{dataset}.response'
+    with raw.open('w', encoding='utf-8-sig', newline='') as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns or HEADERS[str(dataset)], extrasaction='ignore')
+        writer.writeheader()
+        writer.writerow(row)
+    body = raw.read_bytes()
+    entry = dict(id=dataset, catalog=f'https://data.gov.tw/dataset/{dataset}',
+                 url='https://mopsfin.twse.com.tw/opendata/' + resource, received_at=observed,
+                 sha256=hashlib.sha256(body).hexdigest(), bytes=len(body), exit=0, status='200')
+    (root/'manifest.json').write_text(json.dumps([entry]))
+    return entry
 
 
 def normalize_csv(manifest, dataset, symbol, output, *options):

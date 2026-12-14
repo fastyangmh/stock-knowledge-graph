@@ -52,3 +52,17 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 | [上櫃一般業 94853](https://data.gov.tw/dataset/94853) | [t187ap06_O_ci](https://mopsfin.twse.com.tw/opendata/t187ap06_O_ci.csv) |
 | [上市金融業 91995](https://data.gov.tw/dataset/91995) | [t187ap06_L_basi](https://mopsfin.twse.com.tw/opendata/t187ap06_L_basi.csv) |
 | [上市保險業 92000](https://data.gov.tw/dataset/92000) | [t187ap06_L_ins](https://mopsfin.twse.com.tw/opendata/t187ap06_L_ins.csv) |
+
+## 季度資產負債表
+
+2026-12-14 逐筆核對下列政府資料開放平臺目錄，提供機關為金融監督管理委員會證券期貨局。
+四份皆採[政府資料開放授權條款第 1 版](https://data.gov.tw/license)。各保留機關、資料集連結與授權聲明。
+僅支援私有離線重播，不啟用 collector 或再發布。發行人報表限閱覽與必要核對，未收進圖譜。
+[選取欄位及限制](QUARTERLY_STATEMENTS.md#資產負債表)。
+
+| 資料集 | 對應 CSV |
+| --- | --- |
+| [上市一般業 94831](https://data.gov.tw/dataset/94831) | [t187ap07_L_ci](https://mopsfin.twse.com.tw/opendata/t187ap07_L_ci.csv) |
+| [上櫃一般業 91967](https://data.gov.tw/dataset/91967) | [t187ap07_O_ci](https://mopsfin.twse.com.tw/opendata/t187ap07_O_ci.csv) |
+| [上市金融業 94829](https://data.gov.tw/dataset/94829) | [t187ap07_L_basi](https://mopsfin.twse.com.tw/opendata/t187ap07_L_basi.csv) |
+| [上市保險業 94833](https://data.gov.tw/dataset/94833) | [t187ap07_L_ins](https://mopsfin.twse.com.tw/opendata/t187ap07_L_ins.csv) |

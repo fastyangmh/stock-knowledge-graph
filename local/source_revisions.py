@@ -5,7 +5,9 @@ import re
 from itertools import chain
 
 from .dates import timestamp
-from .quarterly_observations import missing_cells, validate_quarterly_replacement
+from .quarterly_observations import (audit_quarterly_facts, missing_cells, observation_rank,
+                                     validate_quarterly_replacement)
+from .quarterly_sources import MOPS
 
 KEY_FIELDS = {
     'documents': ('document_id',),
@@ -22,6 +24,10 @@ def record_key(group, row):
 
 
 def same_source(first, second):
+    # Legacy income notices may carry only source_id, provider and url.
+    spec = MOPS.get(first.get('source_id'))
+    if spec and not spec.allows_compact_notice:
+        return first == second
     return all(first.get(key) == second.get(key) for key in ("source_id", "provider", "url"))
 
 
@@ -35,11 +41,6 @@ def record_available_at(group, row):
 def observed_records(group, payload):
     rows = payload.get(group, [])
     return chain(rows, missing_cells(payload)) if group == 'financial_metrics' else rows
-
-
-def observation_rank(observed, available, row):
-    reviewed = row.get('normalization_version') == 'mops-quarterly-v1' and 'issuer_review' in row
-    return observed, available, reviewed
 
 
 def record_scope(group, row):
@@ -74,6 +75,9 @@ def validate_envelope(payload):
     validate_notice(notice)
     if [row['source_id'] for row in payload.get('sources', [])] != [notice['source_id']]:
         raise ValueError('unknown or ambiguous revision source')
+    spec = MOPS.get(notice['source_id'])
+    if spec:
+        spec.validate_identity(payload['sources'][0], allow_omitted=spec.allows_compact_notice)
     observed = timestamp(payload['metadata']['observed_at'])
     if timestamp(notice['published_at']) > observed:
         raise ValueError('revision publication is later than observation')
@@ -232,6 +236,7 @@ def audit_revisions(snapshots, entries, facts, stock_ids, cutoff, graphs):
     if expected != entries:
         raise ValueError('source revision replay evidence mismatch')
 
+    audit_quarterly_facts(facts, snapshots, {item['sha256'] for item in visible.values()})
     if not visible:
         return
     audit_document_nodes(visible, graphs)
@@ -251,6 +256,9 @@ def audit_revisions(snapshots, entries, facts, stock_ids, cutoff, graphs):
             from .financial_definitions import financial_definition
             row = financial_definition(payload[group][0])
             fields = ('value', 'unit', 'currency', 'normalization_version', 'statement_scope', 'report_basis')
+            if fact and group == 'financial_metrics' and row['source_id'] in MOPS:
+                validate_quarterly_replacement(fact)
+                fields += ('measure', 'raw_value', 'source_year', 'source_quarter', 'period_end_basis')
             if (not fact or fact['input_snapshot_sha256'] != snapshot['sha256']
                     or fact['source_available_at'] != row['available_at']
                     or any(fact.get(k) != row.get(k) for k in fields)):
