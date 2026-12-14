@@ -68,6 +68,11 @@ def encode_json(value) -> bytes:
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, indent=2) + "\n").encode("utf-8")
 
 
+def record_sha256(record):
+    from .research_history import canonical
+    return hashlib.sha256(canonical(record)).hexdigest()
+
+
 def source_info(feed: str) -> dict:
     if feed not in FEEDS:
         raise ValueError("unsupported market feed")
@@ -246,7 +251,7 @@ def _atomic(path: Path, content: bytes) -> None:
             temporary.unlink()
 
 
-def store(conn, payload, acquisition: str) -> int:
+def store(conn, payload, acquisition: str, *, snapshot_dir=None) -> int:
     """Append observations atomically; caller commits. Never replace older evidence."""
     if acquisition not in ("https_download", "local_file_unverified"):
         raise ValueError("unknown acquisition mode")
@@ -256,6 +261,7 @@ def store(conn, payload, acquisition: str) -> int:
     try:
         conn.execute(SCHEMA)
         conn.execute(LATEST_VIEW)
+        has_notices = conn.execute("SELECT 1 FROM sqlite_master WHERE name='market_price_notices'").fetchone()
         for record in payload["records"]:
             check_market_evidence(record, source, payload['raw_sha256'])
             key = (source["source_id"], record["symbol"], record["trade_date"], payload["observed_at"])
@@ -267,6 +273,9 @@ def store(conn, payload, acquisition: str) -> int:
                 continue
             conn.execute("INSERT INTO market_price_observations VALUES(?,?,?,?,?,?,?,?,?)",
                          (source["source_id"], source["market"], record["symbol"], record["trade_date"], payload["observed_at"], *facts))
+            if has_notices:
+                from .market_notices import check_ordinary_import
+                check_ordinary_import(conn, key, snapshot_dir)
             added += 1
         conn.execute("RELEASE prices")
     except BaseException:
@@ -297,7 +306,7 @@ def ingest(body: bytes, feed: str, symbols, expected_date: str, *, db, output, o
         conn = sqlite3.connect(database)
         try:
             conn.execute("BEGIN IMMEDIATE")
-            added = store(conn, payload, acquisition)
+            added = store(conn, payload, acquisition, snapshot_dir=destination)
             payload.update(acquisition=acquisition, snapshot_path=raw.relative_to(destination).as_posix())
             receipt_bytes = encode_json(payload)
             receipt_hash = hashlib.sha256(receipt_bytes).hexdigest()
@@ -327,6 +336,9 @@ def main(argv=None):
     parser.add_argument("--db", type=Path, default=ROOT/"local/private/market-prices.db")
     parser.add_argument("--output", type=Path, default=ROOT/"local/private/market-prices")
     parser.add_argument("--unit-review", type=Path, help="Explicit snapshot-bound unit review; use a separate DB for a new definition")
+    parser.add_argument("--notice", type=Path, help="Reviewed private market-notice-1.0 manifest")
+    parser.add_argument("--notice-evidence", type=Path, help="Original notice bytes identified by the manifest")
+    parser.add_argument("--known-at", help="Read-only historical replay, including visible notice evidence")
     args = parser.parse_args(argv)
     # Fail before network or disk IO for invalid selection/date/output paths.
     _symbols(args.symbols)
@@ -334,6 +346,24 @@ def main(argv=None):
         parser.error("--expected-date is in the future")
     _target(args.db)
     _target(args.output)
+    if args.known_at is not None:
+        if args.notice or args.notice_evidence or args.input or args.unit_review:
+            parser.error("--known-at is a read-only query")
+        from .market_notices import inspect_prices
+        print(json.dumps(inspect_prices(args), ensure_ascii=False))
+        return
+    if args.notice:
+        from .market_notices import register
+        try:
+            entry = register(args)
+        except ValueError:
+            save_failure(_target(args.output), source_info(args.market), [], "notice_validation",
+                         ValueError("private market notice validation failed"))
+            raise
+        print(json.dumps({"notice_sha256": entry["notice_sha256"], "recorded_at": entry["recorded_at"]}))
+        return
+    if args.notice_evidence:
+        parser.error("--notice-evidence requires --notice")
     unit_review = None
     if args.unit_review:
         from .research_history import strict_json, MAX_INPUT_BYTES

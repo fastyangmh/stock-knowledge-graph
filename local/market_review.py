@@ -104,8 +104,14 @@ def review(observations, reference, symbols, trade_date, market, *, absolute_tol
         right, locations = indexed.get((symbol,trade_date,market), (None, {}))
         source = item.get("source", {}) if item else {}
         input_urls = {source_endpoint(source[k]) for k in ("dataset_url", "resource_url") if source.get(k)}
+        input_hashes = set()
         if left is not None:
             field_scopes(left)
+            input_hashes.add(item.get('raw_sha256'))
+            for notice in item.get('notice_sources', ()):
+                input_hashes.update((notice['evidence_sha256'], notice['target_raw_sha256'],
+                                     notice['replacement_raw_sha256']))
+                input_urls.add(source_endpoint(notice['evidence_url']))
         for field in VALUE_KEYS:
             doc, locator = locations.get(field, (None, None))
             row={'symbol':symbol,'trade_date':trade_date,'market':market,'field':field,
@@ -121,7 +127,7 @@ def review(observations, reference, symbols, trade_date, market, *, absolute_tol
                 keys=DEFINITION_KEYS[:-1]  # independently prepared reference need not share producer version
                 if item.get('raw_snapshot_verified') is not True:
                     row['status']='unverified_input_snapshot'
-                elif item.get("raw_sha256") == doc["sha256"] or source_endpoint(doc["url"]) in input_urls:
+                elif doc["sha256"] in input_hashes or source_endpoint(doc["url"]) in input_urls:
                     row['status']='not_independent_reference'
                 elif any(row['input_definition'][k] in UNKNOWN or row['reference_definition'][k] in UNKNOWN for k in keys):
                     row['status']='definition_unverified'

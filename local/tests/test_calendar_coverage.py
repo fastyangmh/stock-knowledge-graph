@@ -185,6 +185,7 @@ class CalendarCoverageTests(CalendarCoverageFixture, unittest.TestCase):
         path = self.root/'runs'/self.bundle['run']
         report = json.loads((path/'report.json').read_bytes())
         del report['research_facts']
+        report['quality'].pop('market_observation_policy', None)  # absent from graph-only releases
         (path/'research-facts.json').unlink()
         body = canonical(report)
         (path/'report.json').write_bytes(body)

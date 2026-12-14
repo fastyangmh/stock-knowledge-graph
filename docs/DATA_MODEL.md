@@ -98,6 +98,11 @@ erDiagram
 
 每次建立獨立版本與報告，觀察查詢遵守本地首次登錄時間；不是完整歷史市場資料或企業行為還原。詳見 [私有研究契約](PRIVATE_RESEARCH.md)。
 
+行情 SQLite 在首次登錄明示通知時以交易新增 `market_price_notices`。
+主鍵為 `(source_id, symbol, trade_date, sequence)`，`entry_json` 保留通知、首次登錄時間、
+原件與前版雜湊、交易範圍及替代紀錄雜湊。保留一般觀察表及公開圖譜 schema。
+見[升級與回復](MARKET_PRICES.md#升級與回復)及[私有事實 1.1](RESEARCH_FACTS.md#行情通知與截止重播)。
+
 ## 可選的研究提醒欄位
 
 每股graph可含 `research_alerts`（`schema_version=research-alerts-1.0`），內容包含該股 `known_at`、完整config及兩個categories：`price_volume`、`monthly_revenue`。6項checks各有status、value、threshold、formula、baseline、evidence及內容ID；不使用graph edge的cosine score。新欄位受完整圖檔SHA256及Python提醒驗證保護，舊圖沒有欄位仍可讀取。完整契約及限制見[研究提醒](RESEARCH_ALERTS.md)。

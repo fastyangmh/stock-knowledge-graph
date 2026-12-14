@@ -47,7 +47,7 @@ def evidence_time(item):
     if not isinstance(item, dict):
         raise ValueError("invalid market evidence")
     source_endpoint(item.get("url"))
-    if not re.fullmatch("[0-9a-f]{64}", str(item.get("sha256", ""))):
+    if not isinstance(item.get("sha256"), str) or not re.fullmatch("[0-9a-f]{64}", item["sha256"]):
         raise ValueError("invalid market evidence hash")
     return timestamp(item.get("retrieved_at"))
 
@@ -62,17 +62,17 @@ def field_scopes(record):
     return overrides
 
 
-def apply_review(record, review, source_id, raw_sha256, *, observed_at):
-    """Return a new record. Evidence is a reviewer's assertion, not authentication."""
+def review_definition(review, source_id, raw_sha256, *, symbol, trade_date, observed_at):
+    """Validate a review's binding and scope without requiring the underlying quote values."""
     if not isinstance(review, dict) or review.get('schema_version') != 'market-unit-review-1.0':
         raise ValueError('unsupported market unit review')
     if (review.get('source_id') != source_id or review.get('raw_sha256') != raw_sha256
-            or review.get('trade_date') != record['trade_date']):
+            or review.get('trade_date') != trade_date):
         raise ValueError('market unit review does not match raw source/date')
     symbols = review.get('symbols')
     if (not isinstance(symbols, list) or not symbols or len(symbols) > 10000
             or any(not isinstance(s, str) or not re.fullmatch('[0-9]{4}', s) for s in symbols)
-            or len(set(symbols)) != len(symbols) or record['symbol'] not in symbols):
+            or len(set(symbols)) != len(symbols) or symbol not in symbols):
         raise ValueError('market unit review does not cover this symbol')
     iso_date(review['trade_date'])
     if not isinstance(raw_sha256, str) or not re.fullmatch('[0-9a-f]{64}', raw_sha256):
@@ -98,9 +98,16 @@ def apply_review(record, review, source_id, raw_sha256, *, observed_at):
             raise ValueError("market unit evidence was obtained after the observation")
         if not isinstance(item.get('locator'), str) or not 1 <= len(item['locator']) <= 2000:
             raise ValueError('market unit evidence needs locator')
-    return {**record, **{key: review[key] for key in DEFINITION_KEYS if key != 'normalization_version'},
-            'normalization_version': VERSION, 'raw_values': {key: record[key] for key in VALUE_KEYS},
-            **({'field_scopes': dict(scopes)} if scopes else {}), 'unit_review': copy.deepcopy(review)}
+    return {**{key: review[key] for key in DEFINITION_KEYS if key != 'normalization_version'},
+            'normalization_version': VERSION, **({'field_scopes': dict(scopes)} if scopes else {})}
+
+
+def apply_review(record, review, source_id, raw_sha256, *, observed_at):
+    """Return a new record. Evidence is a reviewer's assertion, not authentication."""
+    definition = review_definition(review, source_id, raw_sha256, symbol=record['symbol'],
+                                   trade_date=record['trade_date'], observed_at=observed_at)
+    return {**record, **definition, 'raw_values': {key: record[key] for key in VALUE_KEYS},
+            'unit_review': copy.deepcopy(review)}
 
 
 def reviewed_record(legacy, saved, source_id, raw_sha256, *, observed_at):

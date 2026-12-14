@@ -129,7 +129,7 @@ uv run --locked python -m local.research --input local/private/revision.json \
 | `financial_metrics` | 股票、指標、期末、期別。來源與原版本相符時才可更正或撤回。 |
 | `chip_metrics` | 股票、指標、交易日及既存資料的可選期別。依相同版本鏈與時間規則驗證。 |
 | `documents` | 文件識別值，保留原文件全部股票的範圍。 |
-| 獨立行情 SQLite | 由行情通知票另行處理。一般資料檔缺列不代表更正或撤回。 |
+| 獨立行情 SQLite | 使用[私有行情通知](MARKET_PRICES.md#行情來源明示更正撤回與重發)及獨立通知表。一般資料檔缺列不代表更正或撤回。 |
 
 啟用通知時，系統在同一 SQLite 交易中，檢查舊快照的 SHA256、原文、已知時間與正規化版本，再把 `user_version` 從 0 移至 1。預算為 5,000 快照、128 MiB 重播資料及單份 32 MiB。重送相同輸入只使用原登錄；矛盾來源會阻止該次研究更新。以 `--known-at` 重播可分別查閱生效前後結果。
 

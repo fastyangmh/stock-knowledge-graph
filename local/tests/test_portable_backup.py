@@ -356,6 +356,7 @@ class PortableBackupTests(unittest.TestCase):
         directory = self.runs / run
         report = json.loads((directory / 'report.json').read_bytes())
         del report['research_facts']
+        report['quality'].pop('market_observation_policy', None)  # absent from graph-only releases
         (directory / 'research-facts.json').unlink()
         if early:
             report['quality']['snapshots'] = [

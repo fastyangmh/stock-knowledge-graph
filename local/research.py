@@ -20,8 +20,8 @@ from .core import ROOT, connect, init_db, import_payload, upsert_node, upsert_ed
 from .collect_official import atomic_bytes
 from .dates import iso_date, timestamp
 from .export_json import export
-from .market_graph import attach_prices, HistoryBudget
-from .news_index import check_market_evidence, news_paths
+from .market_graph import attach_prices, HistoryBudget, observation_report, OBSERVATION_POLICY
+from .news_index import check_notice_evidence, news_paths
 from .daily_audit import DAILY_DIRS, capture_paths
 from .research_history import (strict_json, canonical, record_snapshot_with_news_hashes, replay,
                                validate_symbols, utc_now, MAX_INPUT_BYTES)
@@ -180,12 +180,20 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         cutoff = timestamp(known_at or utc_now()).isoformat(timespec="microseconds")
         payload, quality = replay(ledger_conn, stock_ids, cutoff)
         from .research_facts import build_facts, load_market_history
+        notices = []
         market_history = load_market_history(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids),
-            trade_date, cutoff, guarded(price_snapshots), HistoryBudget()) if prices_db else []
-        for item in market_history:
-            check_market_evidence(item['record'], item['source'], item['raw_sha256'], news_hashes)
+            trade_date, cutoff, guarded(price_snapshots), HistoryBudget(), notice_history=notices,
+            news_hashes=news_hashes) if prices_db else []
         prices = [item for item in market_history if item["record"]["trade_date"] == trade_date]
-        if prices_db and {"TW:"+item["record"]["symbol"] for item in prices} != stock_ids:
+        covered = {"TW:"+item["record"]["symbol"] for item in prices}
+        if prices_db:
+            quality["market_observation_policy"] = OBSERVATION_POLICY
+        if notices:
+            from .market_notices import withdrawn_stocks
+            check_notice_evidence(notices, news_hashes)
+            quality['market_notices'] = notices
+            covered.update(withdrawn_stocks(notices, trade_date, timestamp(cutoff)))
+        if prices_db and covered != stock_ids:
             raise ValueError("market coverage missing at known_at")
         revision_files = {}
         for item in quality['snapshots']:
@@ -203,15 +211,8 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         if alerts:
             # Same reminder window, using already verified observations. This
             # avoids re-reading raw history outside the shared work budget.
-            from datetime import timedelta
-            history = {sid: [] for sid in stock_ids}
-            if prices_db:
-                count = max(rules["volume_window"], 1)+1
-                lower = iso_date(trade_date)-timedelta(days=(count+1)*rules["max_observation_gap_days"])
-                for item in market_history:
-                    if iso_date(item["record"]["trade_date"]) >= lower:
-                        history["TW:"+item["record"]["symbol"]].append(item)
-                history = {sid: rows[-count:] for sid, rows in history.items()}
+            from .alerts import price_window
+            history = price_window(market_history, stock_ids, trade_date, rules)
             alert_report = evaluate(payload, history, stock_ids, cutoff, trade_date=trade_date, config=rules)
         name = uuid.uuid4().hex
         final = root/name
@@ -269,10 +270,7 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                           "lifecycle": "display-caps-v1", "max_information_nodes": max_information_nodes, "engine": ENGINE_VERSION},
                       "counts": {"graphs": graph_count, "financial_metric_nodes": metric_count,
                                  "market_nodes": price_count, "market_missing_OHLC": missing_prices},
-                      "market_observations": [{"source_id": p["source"]["source_id"], "symbol": p["record"]["symbol"],
-                          "trade_date": p["record"]["trade_date"], "observed_at": p["observed_at"],
-                          "raw_sha256": p["raw_sha256"], "acquisition": p["acquisition"],
-                          "raw_snapshot_verified": p["raw_snapshot_verified"]} for p in prices],
+                      "market_observations": [observation_report(p) for p in prices],
                       "graph_db_sha256": file_digest(stage/"graph.db"),
                       "manifest_sha256": hashlib.sha256((stage/"data/manifest.json").read_bytes()).hexdigest(),
                       "public_publish": False,

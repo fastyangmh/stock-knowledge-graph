@@ -8,12 +8,12 @@ import sqlite3
 from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
-from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, check_market_evidence, exclude_news_references, validate_news
+from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, check_market_evidence, check_notice_evidence, exclude_news_references, validate_news
 from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
 from .dates import analysis_cutoff, timestamp
 from .event_study import analyze
-from .market_graph import HistoryBudget, read_prices
+from .market_graph import HistoryBudget, market_snapshot, read_prices, read_snapshot_prices
 from .market_prices import FEEDS, encode_json, source_info
 from .research_facts import build_facts, load_market_history
 from .research_history import MAX_INPUT_BYTES, MAX_REPLAY_BYTES, MAX_REPLAY_SNAPSHOTS, canonical, matches_reobserved_revision, replay, strict_json
@@ -207,8 +207,39 @@ def check_receipts(root, files, refs):
     return observations
 
 
+def notice_sources(conn, root, refs, news_hashes):
+    """Check even chains that postdate the newest saved research."""
+    from .research_history import utc_now
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='market_price_notices'").fetchone():
+        return
+    cutoff = utc_now()
+    feeds = {source_info(feed)["source_id"]: feed for feed in FEEDS}
+    sql = """SELECT source_id,symbol,trade_date,count(*) FROM market_price_notices
+             GROUP BY source_id,symbol,trade_date"""
+    for source, symbol, day, count in conn.execute(sql):
+        history = []
+        read_prices(root / "prices.db", feeds[source], [symbol], day, cutoff, root / "prices",
+                    budget=HistoryBudget(), notice_history=history)
+        check_notice_evidence(history, news_hashes)
+        if len(history) != count:
+            raise ValueError("unresolved market notice")
+        prefix = f"prices/{source}"
+        for entry in history:
+            notice = entry["notice"]
+            evidence = notice["evidence_sha256"]
+            refs.require_file("prices.db", "evidence_sha256", evidence, {"price_snapshot"},
+                              path=f"{prefix}/notices/{evidence}.bin")
+            replacement = notice["replacement_raw_sha256"]
+            if replacement:
+                refs.require_file("prices.db", "replacement_raw_sha256", replacement, {"price_snapshot"},
+                                  path=f"{prefix}/{replacement}.csv")
+            for proof in notice.get("replacement_unit_review", {}).get("evidence", []):
+                refs.require_file("prices.db", "unit_evidence_sha256", proof["sha256"], {"raw", "price_snapshot"})
+
+
 def price_sources(root, refs, observations, news_hashes):
     with closing(read_database(root / "prices.db")) as conn:
+        notice_sources(conn, root, refs, news_hashes)
         rows = conn.execute("SELECT source_id, market, symbol, trade_date, observed_at, raw_sha256, record_json, "
                             "source_json, acquisition "
                             "FROM market_price_observations")
@@ -245,8 +276,13 @@ def check_legacy_prices(root, bundle):
     feeds = {source_info(feed)["source_id"]: feed for feed in FEEDS}
     budget = HistoryBudget()
     for (source, day), expected in groups.items():
-        prices = read_prices(root / "prices.db", feeds[source], sorted(expected), day,
-                             bundle.report["known_at"], root / "prices", budget=budget)
+        with market_snapshot(root / "prices.db", budget) as db:
+            prices = read_snapshot_prices(db, feeds[source], sorted(expected), day,
+                                          bundle.report["known_at"], root / "prices", budget=budget,
+                                          archived_times={(symbol, day): row[1] for symbol, row in expected.items()},
+                                          legacy_latest="market_observation_policy" not in bundle.report["quality"])
+        if len(prices) != len(expected):
+            raise ValueError("legacy saved price missing from original")
         for price in prices:
             if expected[price["record"]["symbol"]] != (price["raw_sha256"], price["observed_at"], price["acquisition"]):
                 raise ValueError("legacy saved price differs from original")
@@ -294,8 +330,20 @@ def check_bundle(root, bundle, conn, snapshots, refs):
     scope = bundle.facts["scope"]["market"]
     prices = []
     if scope["included"]:
+        notices = []
+        archived_times = {(f["symbol"], f["trade_date"]): f["observed_at"] for f in bundle.facts["facts"]
+                          if f["kind"] == "market_price" and "notice_sha256" not in f}
         prices = load_market_history(root / "prices.db", scope["market"], sorted(s[3:] for s in stock_ids),
-                                     scope["trade_date"], report["known_at"], root / "prices", HistoryBudget())
+                                     scope["trade_date"], report["known_at"], root / "prices", HistoryBudget(),
+                                     notice_history=notices, archived_times=archived_times,
+                                     legacy_latest="market_observation_policy" not in report["quality"])
+        if canonical(notices) != canonical(bundle.facts.get("market_notices", [])):
+            raise ValueError("historical market notice evidence mismatch")
+        if notices:
+            quality["market_notices"] = notices
+            for entry in notices:
+                sha = entry["notice_sha256"]
+                refs.record(owner, "notice_sha256", sha, f"prices.db#{sha}")
     rebuilt = build_facts(payload, quality, stock_ids, report["known_at"], prices, scope["market"], scope["trade_date"])
     current = {record["id"]: record for record in rebuilt["facts"]}
     if current.keys() != {f["id"] for f in bundle.facts["facts"]}:
