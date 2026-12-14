@@ -66,3 +66,17 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 | [上櫃一般業 91967](https://data.gov.tw/dataset/91967) | [t187ap07_O_ci](https://mopsfin.twse.com.tw/opendata/t187ap07_O_ci.csv) |
 | [上市金融業 94829](https://data.gov.tw/dataset/94829) | [t187ap07_L_basi](https://mopsfin.twse.com.tw/opendata/t187ap07_L_basi.csv) |
 | [上市保險業 94833](https://data.gov.tw/dataset/94833) | [t187ap07_L_ins](https://mopsfin.twse.com.tw/opendata/t187ap07_L_ins.csv) |
+
+## 季度現金流量表
+
+2026-12-14 核對[環球晶投資人專區](https://www.sas-globalwafers.com/en/investor/financial-information_en/)。
+網站保留權利。僅供本機必要人工核對，未確認 PDF 存檔或再散布權，不啟用收集器。
+[私有匯入](QUARTERLY_STATEMENTS.md#現金流量表人工核對)只接受兩個已閱覽的上櫃一般業合併報告與對照版。
+
+| 當期 | 中文主表 | 同發行人英文對照 | 董事會通過日 |
+| --- | --- | --- | --- |
+| 2025 前九月 | [第 7、7-1 頁](https://www.sas-globalwafers.com/wp-content/uploads/2025/11/GlobalWafers_2025Q3-consolidated-financial-statement_CN.pdf) | [譯本第 7、7-1 頁](https://www.sas-globalwafers.com/wp-content/uploads/2025/11/GlobalWafers_2025Q3-consolidated-financial-statement_EN.pdf) | 2025-11-04 |
+| 2026 前九月 | [第 7、7-1 頁](https://www.sas-globalwafers.com/wp-content/uploads/2026/05/GlobalWafers_2026Q3-consolidated-financial-statement_CN.pdf) | [簡明版 PDF 第 3 頁](https://www.sas-globalwafers.com/wp-content/uploads/2026/05/GlobalWafers_2026Q3-concise-financial-statement_EN.pdf) | 2026-11-03 |
+
+兩次董事會通過日見各中文附註第 8 頁。簡明版未在該頁標明合併範圍，以主表認定。
+同公司跨語與跨年比較無法證明原件完整或替代獨立來源。正式原件、其他公司及產業均未納入。

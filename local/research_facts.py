@@ -128,7 +128,13 @@ def validate_facts(document, report, *, archived_snapshots, graphs):
         require(market == {'included': False, 'market': None, 'trade_date': None}, 'invalid_market_scope')
     require(market == report['research_facts'].get('market'), 'market_scope_mismatch')
     snapshots = document.get('normalized_snapshots')
-    require(isinstance(snapshots, list) and snapshots == report['quality']['snapshots'], 'snapshot_provenance_mismatch')
+    reported = report['quality']['snapshots']
+    require(isinstance(snapshots, list) and snapshots == reported, 'snapshot_provenance_mismatch')
+    # Preserve JSON types for the manual evidence, including the archive flag.
+    from .quarterly_observations import cashflow_snapshot
+    for item, other in zip(snapshots, reported, strict=True):
+        if cashflow_snapshot(item):
+            require(canonical(item) == canonical(other), 'snapshot_provenance_mismatch')
     by_hash = {}
     for snapshot in snapshots:
         require(isinstance(snapshot, dict), 'invalid_snapshot')
@@ -189,6 +195,8 @@ def validate_facts(document, report, *, archived_snapshots, graphs):
     require(isinstance(observed, list) and sorted(target, key=lambda row: row['symbol']) == observed
             and {row['symbol'] for row in target} == ({sid[3:] for sid in stock_ids} if market['included'] else set()),
             'market_observations_mismatch')
+    from .cashflow_notes import audit_cashflow
+    audit_cashflow(snapshots, facts)
     from .source_revisions import audit_revisions
     audit_revisions(archived_snapshots, report['quality'].get('source_revisions', []), facts, stock_ids, cutoff, graphs)
     require(document.get('coverage') == coverage(facts, stock_ids), 'coverage_mismatch')

@@ -16,6 +16,7 @@ import tempfile
 
 from .alerts import validate as validate_alert, policy
 from .dates import timestamp
+from .quarterly_observations import cashflow_snapshot
 from .research_history import canonical, strict_json, MAX_INPUT_BYTES
 from .research import ENGINE_VERSION, guarded
 from .validate_release import validate_data_dir
@@ -218,6 +219,10 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
     else:
         _require("research-facts.json" not in captured, "unlisted_facts")
+        _require(not cashflow_snapshot(manifest)
+                 and not any(cashflow_snapshot(s) for s in report['quality'].get('snapshots', []))
+                 and not any(cashflow_snapshot({'sources': graph['nodes']}) for graph in graphs.values()),
+                 'cashflow_facts_missing')
         _require(not any(p.startswith(("revisions/", "revision_parents/")) for p in captured) and
                  "revision_parent_evidence" not in report.get("quality", {}) and
                  not report.get('quality', {}).get('source_revisions') and
