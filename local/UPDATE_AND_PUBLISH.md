@@ -17,6 +17,17 @@ uv run --locked python -m local.check
 
 `local.run_after_close` 是手動盤後入口，需交易日曆與名單；只生成私有預覽，`--publish` 仍明確拒絕。不能用缺乏名單或舊資料的空輸入冒充成功更新。
 
+盤後預覽會傳入 `local.pipeline all --require-input-coverage`。手動呼叫這個選項須明列
+`--input`、`--universe` 及私有 `--output`，例如 `--output local/private/preview`。
+此模式開庫前會拒絕省略輸出、公開目錄、含符號連結的輸出路徑及位於 `data/` 或預覽目錄內的資料庫。
+輸出路徑不可用 `..` 從不存在的目錄折返。既有資料庫及其 `-wal`、`-shm`、`-journal`
+附屬檔若有其他硬連結也會停止。附屬檔不得是符號連結。建議使用獨立的 `--db local/private/preview.db`。
+單一名單允許從較大的輸入選股，當日每檔有效股票的
+`stock_id` 必須在本次 `stocks` 恰好出現一次。搭配 ETF 時沿用兩份名單的精確聯集。
+缺股會在匯入前中止，保留上次預覽，SQLite 可能另有失敗的執行紀錄。
+未指定此選項的一般 pipeline 仍允許分批匯入後從庫內篩選。
+這項檢查只驗股票覆蓋，仍須另核來源日期、內容完整性與資料權利。
+
 ## 後續人工發布
 
 只有在人工確認署名、公開使用權、資料新鮮度、金額尺度、完整股票覆蓋及內容無私密資訊後，才能另行匯出至 `data/`。先檢視 `git diff -- data/`，再執行：
