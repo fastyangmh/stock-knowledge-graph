@@ -1,4 +1,4 @@
-"""Read a bounded, single-resource capture from a reviewed offline CSV dataset."""
+"""Read a bounded, single-resource capture from a reviewed offline dataset."""
 import csv
 import hashlib
 import io
@@ -10,7 +10,7 @@ from .dates import analysis_cutoff, timestamp
 from .safety import exclusive_lock, guarded_private_path
 
 MAX_RECEIPT = 1024 * 1024
-MAX_CSV = 16 * MAX_RECEIPT
+MAX_RESPONSE = 16 * MAX_RECEIPT
 FIELDS = {'id', 'catalog', 'url', 'started_at', 'received_at', 'status', 'exit', 'error', 'mime', 'bytes', 'sha256'}
 
 
@@ -28,15 +28,15 @@ def response_name(catalog_id):
 
 def read_receipt(manifest: Path, catalog_id: int):
     return (read_private(manifest, MAX_RECEIPT),
-            read_private(manifest.parent/response_name(catalog_id), MAX_CSV))
+            read_private(manifest.parent/response_name(catalog_id), MAX_RESPONSE))
 
 
-def verified_capture(source_id, catalog_id, manifest, body):
+def verified_capture(source_id, catalog_id, manifest, body, *, expected_format='csv'):
     from .research_history import strict_json_value
     registry = strict_json_value(Path(__file__).with_name('official_datasets.json').read_bytes())
     source, = [item for item in registry if item['dataset_id'] == source_id]
     if (source.get('enabled') is not False or source.get('usage') != 'offline_saved_receipt_only'
-            or source.get('license_reviewed') is not True or source.get('format') != 'csv'
+            or source.get('license_reviewed') is not True or source.get('format') != expected_format
             or source.get('dataset_url') != f'https://data.gov.tw/dataset/{catalog_id}'):
         raise ValueError('dataset lacks offline review')
     entries = strict_json_value(manifest, max_bytes=MAX_RECEIPT)
@@ -45,14 +45,16 @@ def verified_capture(source_id, catalog_id, manifest, body):
         raise ValueError(f'expected one receipt for {catalog_id}')
     entry = entries[0]
     mime = entry['mime']
-    if not isinstance(mime, str) or mime.partition(';')[0].strip().lower() not in ('application/csv', 'text/csv'):
-        raise ValueError(f'expected CSV MIME type for {catalog_id}')
+    accepted = {'csv': ('application/csv', 'text/csv'), 'xml': ('text/xml', 'application/xml')}
+    if (not isinstance(mime, str) or mime.partition(';')[0].strip().lower() not in accepted[expected_format]
+            or (expected_format == 'xml' and mime.partition(';')[2].strip().lower() not in ('', 'charset=utf-8'))):
+        raise ValueError(f'expected {expected_format.upper()} MIME type for {catalog_id}')
     if (type(entry['id']) is not int or entry['id'] != catalog_id or entry['catalog'] != source['dataset_url']
             or entry['url'] != source['resource_url'] or entry['status'] != '200' or type(entry['exit']) is not int
             or entry['exit'] != 0 or entry['error'] != ''
             or timestamp(entry['started_at']) > analysis_cutoff(entry['received_at'])):
         raise ValueError(f'invalid acquisition receipt for {catalog_id}')
-    if (not 0 < len(body) <= MAX_CSV or type(entry['bytes']) is not int or len(body) != entry['bytes']
+    if (not 0 < len(body) <= MAX_RESPONSE or type(entry['bytes']) is not int or len(body) != entry['bytes']
             or hashlib.sha256(body).hexdigest() != entry['sha256']):
         raise ValueError(f'{catalog_id} checksum or byte count mismatch')
     return source, entry

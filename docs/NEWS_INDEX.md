@@ -13,6 +13,26 @@
 | 標題、網址、日期 | 原題純文字、發布日、連結及列號供檢索 | 不連股、不摘要、不做 Embedding 或提醒、不加入公開圖 |
 | 連結指向的文章及附件 | 本票未存取 | 全文、摘錄、模型衍生和顯示均須另查 |
 
+## 金管會新聞稿 RSS
+
+[政府目錄 6040](https://data.gov.tw/dataset/6040) 提供金融監督管理委員會的
+[新聞稿清單](https://www.fsc.gov.tw/RSS/Messages?serno=201202290009&language=chinese)，適用[政府資料開放授權條款第 1 版](https://data.gov.tw/license)。
+保留來源顯名、授權、取得收據及私有原始 XML。下載器仍停用。
+使用範圍同為 `private_metadata_index_only`。XML 可能包含 HTML 和引文，封存及備份均須維持私有。
+研究只保存下列投影，未取用文章及附件，沒有摘要、Embedding、公開展示或自動推論。
+
+- 識別鍵為來源與完整 GUID，`external_id` 保留 XML 解讀後的 GUID 字串。當期 GUID 和 link
+  均在 CDATA 中包含字面 `&amp;`。只在 `link` 將分隔符還原一次。文章路徑限定金管會
+  `/ch/home.jsp` 的已核對新聞稿格式，要求 `id=96` 和 12 碼 `dataserno` 等欄位。
+- 取原題、從 1 起算的 item 序位、三組分類代碼、非空 description 有無及 GMT 發布時間。
+  `published_at` 以 UTC 保存。來源樣本均為 GMT 零時，不能據此判斷盤中何時可見。
+  重播仍依取得與首次登錄。RSS 和證交所清單各保留截止時最新一份。
+- 僅接受當期 UTF-8 XML 宣告、RSS 2.0、單一中文頻道、固定欄位順序及至多 5,000 筆。
+  不接受空清單、額外元素或屬性、DTD、實體宣告、處理指令、重複 GUID 或晚於取得的時間。
+  來源改版時須先核對格式。單份原件上限 16 MiB，仍適用 32 MiB 正規化限制。
+- 保留來源 ID `fsc_news_6040`、目錄編號 `6040`、指定 RSS、新聞列表和新聞稿出處給市場清單。
+  個股或單位證據不可冒用這些出處。
+
 ## 操作
 
 先依[產業分類操作](INDUSTRY.md#操作)備妥個股觀察。以下沿用已存的上市分類輸入，
@@ -40,9 +60,27 @@ uv run --locked python -m local.portable_backup restore --bundle "$p/backup" --d
 uv run --locked python -m local.bundle_audit --root "$p/restored/runs"
 ```
 
+金管會收據使用同一結構，`id` 為 6040，`catalog` 與 `url` 須符合當期登錄的完整網址及參數順序。
+MIME 為 `text/xml` 或 `application/xml`，可附 `charset=utf-8`。原件為同目錄的 `6040.response`。
+接續上例，在另一個目錄建立兩來源的整組備份。
+
+```bash
+uv run --locked python -m local.news_import --dataset 6040 \
+  --manifest "$p/source6040/manifest.json" --output "$p/6040.json"
+uv run --locked python -m local.research --input "$p/6040.json" --symbols 1000 \
+  --history-db "$p/ledger.db" --output-root "$p/runs" --analysis none
+uv run --locked python -m local.bundle_audit --root "$p/runs"
+uv run --locked python -m local.portable_backup create --ledger "$p/ledger.db" \
+  --runs "$p/runs" --input "$base/20756.json" --input "$p/11546.json" --input "$p/6040.json" \
+  --raw "$base/source20756" --raw "$p/source11546" --raw "$p/source6040" --output "$p/combined"
+uv run --locked python -m local.portable_backup verify --bundle "$p/combined"
+uv run --locked python -m local.portable_backup restore --bundle "$p/combined" --destination "$p/restored-combined"
+uv run --locked python -m local.bundle_audit --root "$p/restored-combined/runs"
+```
+
 ## 版本與稽核
 
-只讀固定三欄 UTF-8 CSV，表頭為第 1 列。確認民國七碼日期不晚於臺北取得日。
+證交所只讀固定三欄 UTF-8 CSV，表頭為第 1 列。確認民國七碼日期不晚於臺北取得日。
 目前只接受 `https://www.twse.com.tw/zh/about/news/news/content.html?` 加上 32 位小寫十六進位字串，
 格式若改變即停止。識別鍵使用來源與完整連結。相同標題可有多個連結，同份索引不能重複連結。
 無法由發布日得知精確時刻，先前未知的內容不會回填到取得及首次登錄之前。
@@ -78,6 +116,8 @@ uv run --locked python -m local.bundle_audit --root "$p/restored/runs"
 
 ## 2026-12-14 WSL2 實測
 
+### 證交所 CSV
+
 臺北 19 時 30 分取得 814 筆，814 個相異連結、808 個相異標題。
 19 時 34 分依目錄所列 [OpenAPI](https://openapi.twse.com.tw/) 另取同名清單。
 810 筆的標題、連結和日期全部相符，最晚日期 12 月 11 日。
@@ -86,3 +126,15 @@ CSV 多出的四筆均為 12 月 14 日。只記兩次觀察的差異，原因�
 逐筆核回原件和正規化索引。在同一私有庫，以上市季度分類兩家公司驗證有無新聞的截止、
 重送及回讀。五版有效，整組還原 46 檔、43 引用。合成案例另驗同時衝突、缺列與晚到。
 [跨期與獨立佐證](../.scratch/m3-evidence-sources/issues/17-news-samples.md)仍待原件。
+
+### 金管會 RSS 與兩來源還原
+
+臺北 21 時 17 分取得 593 個 item、593 個不同 GUID、592 種標題，12 筆沒有 description。
+另以 XML DOM 讀取同一份原件，逐筆重建投影並核回私有報告和 SQLite。
+依[金管會新聞稿列表](https://www.fsc.gov.tw/ch/home.jsp?id=96&parentpath=0,2)首頁核對，
+15 個相交的 `dataserno` 都找到相同原題和相鄰日期。15 筆的列表網址皆未與 RSS 一次解碼後的
+網址尾段完全相符。首筆列表用相對路徑並少了 `toolsflag=Y`。未追蹤目的地或推論內容相同。
+網站與 RSS 屬同一機關，獨立及跨期佐證仍待取得。
+
+以上市產業分類兩家公司、證交所 814 筆與金管會 593 筆各一份私有原件，
+重送、早截止及回讀共九個有效版本。整組還原 84 檔和 80 個引用，核回各版檔案。
