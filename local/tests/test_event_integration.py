@@ -41,6 +41,56 @@ def research_run(root,n,day,close,volume,*,alerts=False,data=None,cap=100):
                    prices_db=root/'prices.db',price_snapshots=root/'raw',trade_date=day)
 
 
+class EventDefinitionIntegrationTests(unittest.TestCase):
+    def test_impossible_baselines_keep_denominators_without_open_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = payload()
+            for row in data["financial_metrics"]:
+                if row["metric"] == "monthly_revenue":
+                    row.update(unit="TWD", currency="TWD", value=0, statement_scope="consolidated", report_basis="single_period")
+            research_run(root, 0, "2020-08-15", "--", 0, data=data, alerts=True)
+            report = build(root / "runs", "2020-08-15T23:00:00+08:00")
+            events = report["categories"]["monthly_revenue"]["events"]
+            self.assertEqual(len(events), 4)
+            for event in events:
+                for row in event["outcomes"]:
+                    if row["metric"] == "revenue_yoy_change_pp":
+                        self.assertTrue(row["followup_window"]["right_censored"])
+                        continue
+                    self.assertEqual(row["status"], "not_comparable")
+                    window = row["followup_window"]
+                    self.assertEqual((window["right_censored"], window["end_at"],
+                                      window["same_stock_overlapping_events"]), (False, None, None))
+            for group in report["categories"]["monthly_revenue"]["summaries"]:
+                if group["metric"] != "revenue_yoy_change_pp":
+                    self.assertEqual((group["n_total"], group["n_unavailable"], group["n_right_censored"]), (1, 1, 0))
+
+    def test_audited_unit_versions_keep_both_first_captures_and_summary_denominators(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reports = []
+            for index,scope in enumerate(('separate','consolidated'),1):
+                data = payload()
+                known = f'2020-08-{15+index:02}T20:00:00+08:00'
+                data['metadata'].update(observed_at=known,normalization_version=f'revenue-v{index}')
+                for row in data['financial_metrics']:
+                    row.update(normalization_version=f'revenue-v{index}',currency='TWD',
+                               statement_scope=scope,report_basis='single_period')
+                path = root/f'input-{index}.json'
+                path.write_bytes(canonical(data))
+                with patch('local.research.utc_now',return_value=known),patch('local.research_history.utc_now',return_value=known):
+                    reports.append(run(path,['1000'],history_db=root/f'ledger-{index}.db',
+                                       output_root=root/'runs',alerts=True))
+            result = build(root/'runs',ASOF,config=CONFIG)
+            events = result['categories']['monthly_revenue']['events']
+            self.assertEqual(len(events),8)
+            self.assertEqual({e['run'] for e in events},{r['run'] for r in reports})
+            self.assertTrue(all(e['repeated_captures']==0 for e in events))
+            self.assertEqual(len({e['definition_id'] for e in events}),8)
+            self.assertTrue(all(s['n_total']==1 for s in result['categories']['monthly_revenue']['summaries']))
+
+
 class EventIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
@@ -99,6 +149,14 @@ class EventIntegrationTests(unittest.TestCase):
         self.assertEqual(old['cohorts']['unpruned_facts']['excluded_runs'],4)
         self.assertFalse(new['categories']['monthly_revenue']['events'])
         self.assertEqual(len(new['excluded_events']),4)
+        self.assertEqual(new['categories']['monthly_revenue']['excluded_by_origin'],
+                         [e['event_id'] for e in new['excluded_events']])
+        self.assertEqual(set(new['categories']['monthly_revenue']['excluded_by_origin']),
+                         {e['event_id'] for e in old['categories']['monthly_revenue']['events']})
+        for excluded in new['excluded_events']:
+            self.assertEqual(excluded['first_report_sha256'], new['excluded_inputs'][0]['report_sha256'])
+            self.assertTrue(excluded['selected_runs'])
+            self.assertTrue(set(excluded['selected_runs']).issubset(b['run'] for b in new['inputs']))
         self.assertTrue(all(e['reason']=='first_trigger_saved_in_other_cohort' for e in new['excluded_events']))
         self.assertEqual(new['excluded_inputs'][0]['run'],self.first['run'])
         self.assertEqual(new['excluded_inputs'][0]['reason'],'different_fact_scope')

@@ -196,6 +196,11 @@ class MarketNoticeTests(unittest.TestCase):
         old = audit_bundle(self.root/'runs', first.report['run'])
         self.assertEqual(old.report_sha256, first.report_sha256)
         report = analyze([first, second, third, fourth], T5)
+        notices = [entry['market_notices'] for entry in report['inputs']]
+        self.assertEqual([len(row) for row in notices], [0, 1, 2, 3])
+        self.assertEqual([n['action'] for n in notices[-1]], ['correct', 'withdraw', 'republish'])
+        self.assertTrue(all(n['effective_by_run_cutoff'] for n in notices[-1]))
+        self.assertEqual(notices[1][0]['notice_sha256'], ck)
         events = report['categories']['price_volume']['events']
         self.assertEqual([(e['baseline']['market']['close'], e['baseline']['market']['raw_sha256']) for e in events],
                          [('11.00', sha(CSV))])

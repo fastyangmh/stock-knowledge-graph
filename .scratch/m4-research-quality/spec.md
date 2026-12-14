@@ -31,4 +31,4 @@
 
 策略 B、勝率、交易成本、顯著性結論、因果推論及新的研究定義。
 
-[提醒報告](issues/01-alert-quality.md) · [歷史樣本](issues/03-alert-samples.md)
+[提醒報告](issues/01-alert-quality.md) · [歷史樣本](issues/03-alert-samples.md) · [事件追蹤](issues/02-event-cohorts.md) · [多期實例](issues/04-event-samples.md)

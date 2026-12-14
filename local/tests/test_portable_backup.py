@@ -57,6 +57,17 @@ class PortableBackupTests(unittest.TestCase):
         self.assertEqual(summary['latest'], self.run['run'])
         self.assertEqual(build(self.destination / 'runs', self.run['completed_at']), json.loads(self.event.read_bytes()))
 
+    def test_pre_cohort_event_bytes_replay_with_the_original_policy_after_restore(self):
+        from local.event_study import analyze, replay_report
+        old = analyze(catalog(self.runs)[1].values(), self.run['completed_at'], cohort_version=None)
+        self.event.write_bytes(canonical(old))
+        self.create()
+        self.cli('verify', '--bundle', self.bundle)
+        self.cli('restore', '--bundle', self.bundle, '--destination', self.destination)
+        restored = next(self.destination.rglob('events.json'))
+        self.assertEqual(restored.read_bytes(), canonical(old))
+        self.assertEqual(replay_report(catalog(self.destination / 'runs')[1].values(), old), old)
+
     def test_missing_original_input_and_wrong_event_reference_fail_without_publishing(self):
         original_pointer = (self.runs / 'latest.json').read_bytes()
         original_input = self.input.read_bytes()
