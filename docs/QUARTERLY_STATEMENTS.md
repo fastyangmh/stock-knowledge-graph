@@ -117,3 +117,35 @@ uv run --locked python -m local.quarterly_cashflow \
 較晚完整筆記可取代前次六欄，包含明示缺值。第一次全缺不建立數值觀察。未支援正式通知。
 私有快照、ledger、報告、事實與備份含筆記，請勿填入無關文字或敏感資訊。
 稽核由筆記重建完整正規化版本與最新各欄，無法驗證整套私有檔案同時遭改寫的真偽。
+
+## 共用研究歷史
+
+已核對單位的月營收可與季報使用相同的私有研究歷史。各檔採自己的轉換器，
+不需將月營收的版本或倍率填入季報。單位政策見[月營收遷移](FINANCIAL_REVIEW.md#有證據的月營收單位版本2026-11-17)。
+
+1. 先用 `local.official_import`、`local.quarterly_import`、`local.quarterly_cashflow`
+   各自輸出新檔。若兩市使用不同 registry，分批準備並分開核對月營收單位。
+2. 每個檔案各執行一次 `local.research`。首次使用新的 `--history-db` 和 `--output-root`，
+   後續沿用兩個路徑。只選已登錄或這次輸入涵蓋的股票。
+3. 每版以 `local.bundle_audit --root` 核對。重送同一輸入加 `--known-at` 可驗先前截止。
+   舊截止仍檢查即將登錄的版本，重新跑研究時保留各來源首次登錄時間。
+   整組備份應包含各份輸入、原始 CSV、收據與可保留的私有核對證據。
+
+```bash
+uv run --locked python -m local.research --input "$NORMALIZED" --symbols "$SYMBOL" \
+  --history-db local/private/combined/ledger.db --output-root local/private/combined/runs \
+  --analysis none --max-information-nodes 0
+uv run --locked python -m local.bundle_audit --root local/private/combined/runs
+```
+
+同期間同指標的多來源衝突仍須明確調解。月營收單月元、季報累計仟元與未核對尺度分開保留。
+同一資料庫中的數值仍受原本定義及可得時間限制。
+
+遇到相同觀察時間的月營收輸入，登錄時比對共同的股票、來源、同可得時間的文件及月營收列。
+不同核對決策不可冒充同一時間的同一筆資料，即使當次使用較早截止。股票代碼、市場、名稱及識別碼完全一致，
+且一列僅有這四欄、另一列出自上市或上櫃公司基本資料時，重播保留後者。名稱差異仍須人工釐清。
+
+同一月營收鍵或同一月營收文件即使分屬不同批次，仍按各自來源的取得時間檢查同時衝突。
+官方月營收文件的來源須與文件識別碼前綴一致。若公司等其他收據把批次觀察時間推遲，
+使兩批的先後順序與月營收取得順序相反，停止登錄並保留原收據供人工核對。
+正常晚到的較早批次仍可登錄，重播不更換既有排序規則。

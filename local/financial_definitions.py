@@ -23,3 +23,30 @@ def financial_definition(row):
             raise ValueError('conflicting financial definition: '+first+'/'+alias)
         result[first] = result[alias] = a if a is not None else b
     return result
+
+
+COMPANY_SOURCES = ('twse_companies', 'tpex_companies')
+MONTHLY_SOURCES = ('twse_monthly_revenue', 'tpex_monthly_revenue')
+MONTHLY_VERSION = 'official-monthly-twd-v1'
+
+
+def source_definitions(payload):
+    """Read per-source contracts from immutable single-adapter v1 inputs.
+
+    Both official markets use the same reviewed monthly unit policy. Other
+    datasets may coexist, but an existing source cannot switch definitions.
+    """
+    metadata = payload['metadata']
+    version = metadata.get('normalization_version')
+    adapter = metadata.get('adapter_version')
+    definitions = {}
+    for source in payload.get('sources', []):
+        sid = source['source_id']
+        definitions[('normalization', sid)] = version
+        # Notices name an immutable target. Legacy notices carry its unit
+        # policy but are not produced by the target's source adapter.
+        if 'source_revision' not in payload:
+            definitions[('adapter', sid)] = adapter
+        if sid in MONTHLY_SOURCES:
+            definitions[('family', 'official_monthly_revenue')] = version
+    return definitions

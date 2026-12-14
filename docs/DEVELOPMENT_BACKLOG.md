@@ -20,7 +20,7 @@
 | P0-03 | SQLite、原始快照與NAS復原演練 | WSL2 整組還原已驗，獨立媒體與 NAS 待驗 | 維運；既有backup工具 |
 | P1-01 | 官方端點全檔下載與欄位契約 | 兩市核准來源已驗 | 資料工程；不依賴指數名單 |
 | P1-02 | 單位、來源與原始財報抽檢 | 月營收已抽檢，行情工具已驗收，原行情與其他報表仍待逐項驗收 | P1-01；資料工程＋領域核對 |
-| P1-03 | 季度三表／產業別財報適配 | 損益表與資產負債表各四組已抽檢，現金流及混庫另追 | P1-01、P1-02；資料工程 |
+| P1-03 | 季度三表／產業別財報適配 | 損益與資產負債各四組、現金流筆記及共庫樣本已驗，現金流原件另追 | P1-01、P1-02；資料工程 |
 | P1-04 | 法人／融資融券等籌碼適配 | 待開發 | 逐資料集來源審核；資料工程 |
 | P1-05 | 重大訊息／新聞／產業證據 | 待開發 | 逐來源使用範圍；資料工程 |
 | P2-01 | 未裁剪、版本化的研究數值契約 | 保存、稽核與分組事件讀者已通過工程驗收 | research／bundle／event介面；研究工程 |
@@ -84,7 +84,8 @@
 **完成條件：** 抽樣清單、原始來源、差異／容許誤差、單位結論與待解項均有記錄；差異報告不被當成成功驗收，零筆比較也不算成功。不明尺度仍保留 `source_reported`，不擅自乘1,000。轉成可比較單位時有明確版本、遷移與舊資料不可靜默混用測試。
 
 ### P1-03｜季度財報
-[M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。[M3-03 現金流人工核對](../.scratch/m3-evidence-sources/issues/03-cashflow.md) 支援一家兩期。[M3-08 現金流原件及獨立佐證](../.scratch/m3-evidence-sources/issues/08-cashflow-sources.md)、三表與月營收混庫及未列組合仍待驗。
+[M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。[M3-03 現金流人工核對](../.scratch/m3-evidence-sources/issues/03-cashflow.md) 支援一家兩期。[M3-08 現金流原件及獨立佐證](../.scratch/m3-evidence-sources/issues/08-cashflow-sources.md)及未列組合仍待驗。
+[M3-09 三表與月營收共庫](../.scratch/m3-evidence-sources/issues/09-financial-ledger.md) 已驗兩市私有樣本的分批登錄、重播與還原。
 
 **工作：** 按市場×一般業／金融／保險等產業×資產負債／損益／現金流量表建立mapping；不可把保險業API當成全市場通用格式。每一實際採用資料集獨立核對使用條件。
 
