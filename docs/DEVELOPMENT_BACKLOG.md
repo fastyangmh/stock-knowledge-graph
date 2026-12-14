@@ -109,7 +109,7 @@
 
 [M3-06 每日重大訊息](../.scratch/m3-evidence-sources/issues/06-announcements.md) 已驗兩市單日普通公告與上櫃局部獨立對照。
 [M3-13 晚到舊檔回歸](../.scratch/m3-evidence-sources/issues/13-backfill-regression.md) 已分開核對可重播內容與每次輸出的時間。
-[M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 追蹤其他獨立查驗、真實多股與修訂。
+[M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，仍待其他獨立查驗與正式修訂。
 [M3-07 產業分類](../.scratch/m3-evidence-sources/issues/07-industry.md) 已驗兩市 2026 年第三季及同源對照，
 [M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 追蹤獨立佐證和跨期缺口。
 [M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
