@@ -85,7 +85,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         if path.is_file():
             relative = path.relative_to(bundle).as_posix()
             _require(relative in expected or relative in ("alerts.json", "research-facts.json") or
-                     re.fullmatch(r"(?:revisions|revision_parents|chips|announcements)/[a-f0-9]{64}\.json", relative) or
+                     re.fullmatch(r"(?:revisions|revision_parents|chips|announcements|industry)/[a-f0-9]{64}\.json", relative) or
                      re.fullmatch(r"data/stocks/[A-Za-z0-9_.-]+/graph\.json", relative), "unexpected_bundle_file")
             if relative != "graph.db":
                 _require(path.stat().st_size <= MAX_INPUT_BYTES, "json_size_budget_exceeded")

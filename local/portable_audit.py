@@ -8,6 +8,7 @@ import sqlite3
 from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
+from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
 from .dates import timestamp
 from .event_study import analyze
@@ -44,7 +45,7 @@ def read_database(path):
     return conn
 
 
-OFFLINE_CATALOGS = {**CATALOG_IDS, **ANNOUNCEMENTS}
+OFFLINE_CATALOGS = {**CATALOG_IDS, **ANNOUNCEMENTS, **INDUSTRIES}
 
 
 class References:
@@ -65,14 +66,15 @@ class References:
                 return entry["path"]
         raise ValueError(f"missing original bytes for {field} in {owner}")
 
-    def require_capture(self, owner, metadata, response_name):
+    def require_capture(self, owner, metadata):
         """An offline importer must be able to resolve a response beside its receipt."""
         sha = metadata["acquisition_sha256"]
         receipt, = metadata["source_snapshots"]
+        filename = response_name(OFFLINE_CATALOGS[receipt["dataset_id"]])
         responses = {entry["path"] for entry in self.by_digest.get(receipt["sha256"], [])
                      if entry["class"] == "raw" and entry["bytes"] == receipt["bytes"]}
         for entry in self.by_digest.get(sha, []):
-            sibling = str(Path(entry["path"]).with_name(response_name))
+            sibling = str(Path(entry["path"]).with_name(filename))
             if entry["class"] == "raw" and sibling in responses:
                 self.record(owner, "acquisition_sha256", sha, entry["path"])
                 self.record(owner, "source_snapshot", receipt["sha256"], sibling)
@@ -100,9 +102,8 @@ def ledger_sources(root, conn, refs):
         payload = strict_json(body)
         owner = f"ledger.db#{sha}"
         meta = payload["metadata"]
-        if chip_receipt(payload) or announcement_receipt(payload, conn):
-            source, = meta["source_snapshots"]
-            refs.require_capture(owner, meta, response_name(OFFLINE_CATALOGS[source["dataset_id"]]))
+        if chip_receipt(payload) or announcement_receipt(payload, conn) or industry_receipt(payload):
+            refs.require_capture(owner, meta)
         else:
             for entry in meta.get("source_snapshots", []):
                 refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))
@@ -251,9 +252,7 @@ def check_bundle(root, bundle, conn, snapshots, refs):
         previous, = conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (sha,)).fetchone()
         body = previous.encode()
         if announcement_receipt(original, conn):
-            meta = original['metadata']
-            source, = meta['source_snapshots']
-            refs.require_capture(owner, meta, response_name(OFFLINE_CATALOGS[source['dataset_id']]))
+            refs.require_capture(owner, original['metadata'])
         if registered["inserted"] or not matches_reobserved_revision(original, strict_json(body), body):
             raise ValueError("registered snapshot differs from original input")
     stock_ids = set(report["selection"]["stock_ids"])

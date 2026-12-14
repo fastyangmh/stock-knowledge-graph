@@ -21,11 +21,12 @@ from .announcement_evidence import (ANNOUNCEMENT_SOURCES, AnnouncementObservatio
 from .chip_evidence import CHIP_SOURCES, chip_receipt
 from .dates import iso_date, timestamp
 from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
+from .industry_evidence import INDUSTRY_SOURCES, industry_receipt
 from .monthly_policy import has_monthly_source, validate_monthly_versions
 from .source_revisions import (RevisionTarget, activation, observation_rank, observed_records,
                                record_available_at, record_key, revision_entry, validate_envelope)
 
-FALLBACK_SOURCES = CHIP_SOURCES + ANNOUNCEMENT_SOURCES
+FALLBACK_SOURCES = CHIP_SOURCES + ANNOUNCEMENT_SOURCES + INDUSTRY_SOURCES
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_REPLAY_SNAPSHOTS = 5000
 MAX_REPLAY_BYTES = 128 * 1024 * 1024
@@ -264,7 +265,8 @@ def validate_source_receipts(metadata):
 
 
 def observation_receipt(payload, conn):
-    return announcement_receipt(payload, conn) or chip_receipt(payload) or quarterly_receipt(payload)
+    return (industry_receipt(payload) or announcement_receipt(payload, conn)
+            or chip_receipt(payload) or quarterly_receipt(payload))
 
 
 def record_snapshot(conn: sqlite3.Connection, payload: dict, *, enable_source_revisions=False) -> dict:

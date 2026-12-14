@@ -266,5 +266,37 @@
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
     "attribution": "金融監督管理委員會證券期貨局，上櫃公司每日重大訊息，政府資料開放授權條款第 1 版。"
+  },
+  {
+    "dataset_id": "twse-industry-20756",
+    "title": "上市公司各產業EPS統計資訊",
+    "kind": "industry",
+    "enabled": false,
+    "format": "csv",
+    "provider": "TWSE / MOPS",
+    "dataset_url": "https://data.gov.tw/dataset/20756",
+    "resource_url": "https://mopsfin.twse.com.tw/opendata/t187ap14_L.csv",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-14",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局，上市公司各產業EPS統計資訊，政府資料開放授權條款第 1 版。"
+  },
+  {
+    "dataset_id": "tpex-industry-20757",
+    "title": "上櫃公司各產業EPS統計資訊",
+    "kind": "industry",
+    "enabled": false,
+    "format": "csv",
+    "provider": "TPEx / MOPS",
+    "dataset_url": "https://data.gov.tw/dataset/20757",
+    "resource_url": "https://mopsfin.twse.com.tw/opendata/t187ap14_O.csv",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-14",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局，上櫃公司各產業EPS統計資訊，政府資料開放授權條款第 1 版。"
   }
 ]
