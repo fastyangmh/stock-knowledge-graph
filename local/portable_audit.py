@@ -6,6 +6,8 @@ import hashlib
 import sqlite3
 
 from .bundle_audit import catalog
+from .chip_evidence import CATALOG_ID, chip_receipt
+from .offline_receipt import response_name
 from .dates import timestamp
 from .event_study import analyze
 from .market_graph import HistoryBudget, read_prices
@@ -59,6 +61,20 @@ class References:
                 return entry["path"]
         raise ValueError(f"missing original bytes for {field} in {owner}")
 
+    def require_capture(self, owner, metadata, response_name):
+        """An offline importer must be able to resolve a response beside its receipt."""
+        sha = metadata["acquisition_sha256"]
+        receipt, = metadata["source_snapshots"]
+        responses = {entry["path"] for entry in self.by_digest.get(receipt["sha256"], [])
+                     if entry["class"] == "raw" and entry["bytes"] == receipt["bytes"]}
+        for entry in self.by_digest.get(sha, []):
+            sibling = str(Path(entry["path"]).with_name(response_name))
+            if entry["class"] == "raw" and sibling in responses:
+                self.record(owner, "acquisition_sha256", sha, entry["path"])
+                self.record(owner, "source_snapshot", receipt["sha256"], sibling)
+                return
+        raise ValueError(f"missing paired offline receipt and response in {owner}")
+
     def report(self):
         return [dict(owner=o, field=f, sha256=s, target=t) for o, f, s, t in sorted(self.rows)]
 
@@ -80,8 +96,11 @@ def ledger_sources(root, conn, refs):
         payload = strict_json(body)
         owner = f"ledger.db#{sha}"
         meta = payload["metadata"]
-        for entry in meta.get("source_snapshots", []):
-            refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))
+        if chip_receipt(payload):
+            refs.require_capture(owner, meta, response_name(CATALOG_ID))
+        else:
+            for entry in meta.get("source_snapshots", []):
+                refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))
         for field in ("review_sha256", "note_sha256"):
             if field in meta:
                 refs.require_file(owner, field, meta[field], {"raw"})
