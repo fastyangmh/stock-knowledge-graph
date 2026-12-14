@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import re
+from itertools import chain
 
 from .dates import timestamp
+from .quarterly_observations import missing_cells, validate_quarterly_replacement
 
 KEY_FIELDS = {
     'documents': ('document_id',),
@@ -28,6 +30,16 @@ def record_available_at(group, row):
     if group == 'documents':
         return max(timestamp(row['published_at']), timestamp(row.get('available_at', row['published_at'])))
     return timestamp(row['available_at'])
+
+
+def observed_records(group, payload):
+    rows = payload.get(group, [])
+    return chain(rows, missing_cells(payload)) if group == 'financial_metrics' else rows
+
+
+def observation_rank(observed, available, row):
+    reviewed = row.get('normalization_version') == 'mops-quarterly-v1' and 'issuer_review' in row
+    return observed, available, reviewed
 
 
 def record_scope(group, row):
@@ -72,6 +84,8 @@ def validate_envelope(payload):
             raise ValueError('revision envelope must contain only its declared replacement')
     if notice['action'] != 'withdraw':
         row = payload[group][0]
+        if group == 'financial_metrics':
+            validate_quarterly_replacement(row)
         if row['source_id'] != notice['source_id'] or record_key(group, row) != record_key(group, notice['key']):
             raise ValueError('revision replacement differs from target identity')
         if record_scope(group, row) != {stock['stock_id'] for stock in payload['stocks']}:
@@ -119,7 +133,7 @@ class RevisionTarget:
                 self.version = sha
                 self.target_scope = {stock['stock_id'] for stock in prior['stocks']}
             return
-        for record in prior.get(self.group, []):
+        for record in observed_records(self.group, prior):
             if record_key(self.group, record) != self.key:
                 continue
             available = record_available_at(self.group, record)
@@ -129,7 +143,7 @@ class RevisionTarget:
                 raise ValueError('revision target source mismatch')
             if self.latest_notice:
                 continue
-            rank = timestamp(observed), available
+            rank = observation_rank(timestamp(observed), available, record)
             if self.rank == rank and self.latest_record != record:
                 raise ValueError('conflicting same-time revision target')
             if self.rank is None or rank > self.rank:
@@ -196,7 +210,7 @@ def audit_revisions(snapshots, entries, facts, stock_ids, cutoff, graphs):
             if (validate_payload(original)["observed_at"] != previous["observed_at"] or
                     original["sources"] != previous["sources"] or original["metadata"] != previous["metadata"]):
                 raise ValueError("source revision parent metadata mismatch")
-            rows = [row for row in original.get(group, []) if row["source_id"] == source["source_id"]
+            rows = [row for row in observed_records(group, original) if row["source_id"] == source["source_id"]
                     and record_key(group, row) == record_key(group, notice["key"])]
             if len(rows) != 1 or record_scope(group, rows[0]) != {row["stock_id"] for row in payload["stocks"]}:
                 raise ValueError("source revision parent row or stock scope mismatch")
