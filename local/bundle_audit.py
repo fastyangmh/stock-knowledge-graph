@@ -188,6 +188,8 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
         _require(paths == {p for p in captured if p.startswith('revisions/')}, 'revision_file_set_mismatch')
         archived = []
         for snapshot in snapshots:
+            _require(isinstance(snapshot, dict) and 'parent_payload' not in snapshot,
+                     'unexpected_inline_revision_parent')
             if 'revision_path' in snapshot:
                 path = snapshot['revision_path']
                 sha = snapshot['sha256']

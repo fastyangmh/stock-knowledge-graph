@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from local.bundle_audit import audit_bundle
-from local.tests.quarterly_fixtures import HEADERS, normalize_csv, research
+from local.tests.quarterly_fixtures import HEADERS, normalize_csv, research, save_csv
 
 
 class QuarterlyImportTests(unittest.TestCase):
@@ -115,6 +115,25 @@ class QuarterlyImportTests(unittest.TestCase):
         earlier = self.research(known_at=cutoff)
         self.assertEqual(earlier.facts, first.facts)
         self.assertNotIn('issuer_review', earlier.facts['facts'][0])
+
+    def test_independent_sheets_at_same_time_keep_their_sources_and_detect_name_conflicts(self):
+        self.normalize()
+        self.research()
+        row = dict(zip(self.columns.split(',')[:5], self.row.split(',')[:5]))
+        row['資產總計'] = '40'
+        observed = self.entry['received_at']
+        self.output = self.root/'balance.json'
+        save_csv(self.root, 94831, 't187ap07_L_ci.csv', row, observed=observed)
+        normalize_csv(self.manifest, 94831, '1234', self.output)
+        combined = self.research()
+        self.assertEqual({f['source_id'] for f in combined.facts['facts']}, {'mops_91998', 'mops_94831'})
+        self.assertEqual(len(combined.facts['facts']), 4)
+        row['公司名稱'] = '另一家公司'
+        save_csv(self.root, 91967, 't187ap07_O_ci.csv', row, observed=observed)
+        self.output = self.root/'inconsistent.json'
+        normalize_csv(self.manifest, 91967, '1234', self.output)
+        with self.assertRaisesRegex(ValueError, 'conflicting same-time revision'):
+            self.research()
 
     def test_future_review_preserves_raw_fact_and_latest(self):
         self.normalize()
@@ -239,8 +258,15 @@ class QuarterlyImportTests(unittest.TestCase):
                       effective_at=notice_time, published_at=notice_time, source_reference='fixture:notice',
                       evidence='Synthetic explicit withdrawal of one quarterly metric')
         self.output = self.root/'notice.json'
-        self.output.write_text(json.dumps(dict(stocks=data['stocks'], sources=data['sources'],
-            metadata=dict(observed_at=notice_time), source_revision=notice)))
+        compact = {k: data['sources'][0][k] for k in ('source_id', 'provider', 'url')}
+        envelope = dict(stocks=data['stocks'], sources=[compact],
+                        metadata=dict(observed_at=notice_time), source_revision=notice)
+        for extra in [dict(market='TPEx'), dict(resource_url='https://example.org/another.csv')]:
+            with self.subTest(extra=extra):
+                self.output.write_text(json.dumps(dict(envelope, sources=[dict(compact, **extra)])))
+                with self.assertRaisesRegex(ValueError, 'source'):
+                    self.research(enable_source_revisions=True)
+        self.output.write_text(json.dumps(envelope))
         result = self.research(enable_source_revisions=True)
         self.assertNotIn('operating_income', {f['metric'] for f in result.facts['facts']})
 
