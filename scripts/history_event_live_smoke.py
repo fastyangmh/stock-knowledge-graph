@@ -247,7 +247,7 @@ async def verify_visible_groups(page, categories):
             expected_stats = (f'平均 {stats["mean"]} · 中位數 {stats["median"]} · 最小 {stats["min"]} · 最大 {stats["max"]}'
                               if stats else '無可計算樣本；不顯示零平均。')
             assert rows == [f'事件分母 {summary["n_total"]}｜可計算 {summary["n_observed"]}｜尚無可比結果 {summary["n_unavailable"]}',
-                            expected_counts, expected_stats], (category, summary['group_id'], rows)
+                            expected_counts, expected_stats, f'截止時仍在追蹤 {summary["n_right_censored"]} 筆（右設限）。'], (category, summary['group_id'], rows)
 
 
 async def event_checks(browser, root, report, screenshot):
@@ -283,7 +283,7 @@ async def event_checks(browser, root, report, screenshot):
                 await verify_visible_groups(page, result['categories'])
                 section = page.locator('[data-event-category="monthly_revenue"]')
                 for index in (1, 0, 1):
-                    await section.locator('select').select_option(index=index)
+                    await section.get_by_role('combobox', name='月營收提醒事件單一事件', exact=True).select_option(index=index)
                 details = section.locator('details').filter(has=page.locator('summary', has_text='事件基準與原始提醒'))
                 await details.locator('summary').click()
                 assert 'report_sha256' in await details.inner_text()
@@ -349,7 +349,7 @@ async def run_live(args, kind):
                   'scripts/history_event_live_smoke.py', 'scripts/browser_live_smoke.py', 'scripts/history_browser_smoke.py',
                   'scripts/event_browser_smoke.py', 'history.html', 'event-study.html', 'index.html', 'css/style.css',
                   'js/history.js', 'js/history-utils.js', 'js/event-study.js', 'js/app.js', 'js/graph-utils.js',
-                  'local/research_archive.py', 'local/event_study.py', 'local/preview.py',
+                  'local/research_archive.py', 'local/event_study.py', 'local/event_cohorts.py', 'local/event_outcomes.py', 'local/preview.py',
                   'local/tests/history_fixtures.py', 'local/tests/event_fixtures.py',
                   'local/tests/test_event_integration.py', 'local/tests/test_alerts.py',
                   'local/tests/test_alert_integration.py')}, 'passed': False}

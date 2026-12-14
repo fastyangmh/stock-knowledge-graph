@@ -12,7 +12,7 @@ from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, check_market_evi
 from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
 from .dates import analysis_cutoff, timestamp
-from .event_study import analyze
+from .event_study import replay_report
 from .market_graph import HistoryBudget, market_snapshot, read_prices, read_snapshot_prices
 from .market_prices import FEEDS, encode_json, source_info
 from .research_facts import build_facts, load_market_history
@@ -356,25 +356,17 @@ def check_bundle(root, bundle, conn, snapshots, refs):
 def check_event(root, path, bundles, refs):
     event = read_json(root / path)
     # Reports written before later runs were created only name the catalog at their cutoff.
-    selected = {}
-    for row in event["inputs"] + event.get("excluded_inputs", []):
-        bundle = bundles[row["run"]]
-        if row["report_sha256"] != bundle.report_sha256 or row["run"] in selected:
-            raise ValueError("event input differs from saved catalog")
-        selected[row["run"]] = bundle
+    replay_report(bundles.values(), event)
+    selected = {row["run"] for row in event["inputs"] + event["excluded_inputs"]}
     cutoff = timestamp(event["analysis_at"])
     if any(run not in selected and timestamp(b.report["completed_at"]) <= cutoff for run, b in bundles.items()):
         raise ValueError("event omits a research version available at cutoff")
     for obj in objects(event):
         if "report_sha256" in obj:
             run = obj["run"]
-            if selected[run].report_sha256 != obj["report_sha256"]:
+            if run not in selected or bundles[run].report_sha256 != obj["report_sha256"]:
                 raise ValueError("event reference checksum mismatch")
             refs.record(path, "report_sha256", obj["report_sha256"], f"runs/{run}/report.json")
-    rebuilt = analyze(list(selected.values()), event["analysis_at"], event["configuration"],
-                      cohort=event["fact_scope"] if event.get("cohort_selection") == "explicit" else None)
-    if canonical(rebuilt) != canonical(event):
-        raise ValueError("event report differs from restored event replay")
 
 
 def audit(root, files, *, max_runs, max_mib):

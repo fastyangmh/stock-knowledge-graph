@@ -33,6 +33,8 @@ uv run --locked python -m local.calendar_coverage \
 
 若要核對首次保存事件，從同一目錄的[事件統計](EVENT_STUDY.md)取得 `categories.*.events[].event_id`。在上面命令增加 `--event-id <事件ID>`，將 `--output` 改為新檔。選取該股並使用事件基準行情的市場，日期區間須涵蓋事件台北日的次日起點。工具從稽核後的未裁剪 cohort 及同一截止重新辨識錨點，日曆判讀只讀截止時可用的版本。
 
+使用目前版本事件工具產生的識別值。若舊報告只因整數和浮點數寫法不同，把相同門檻的重存分為兩個事件，`event-cohorts-2` 只接受首次保存的識別值。原重存識別值會顯示查無事件。核對新版的 `repeat_runs` 與原報告的 `run`，保留原報告以原政策重播。
+
 報告的 `event_sequence.anchor` 列出事件 ID、首次觸發的版本、報告雜湊、完成時間與台北日期。`event_sequence.days` 從事件台北日期的次日起算，每列並列該市場的 `session_ordinal` 與所選市場保存行情的 `quote_ordinal`。例如週一開市缺行情、週二才有該股第一筆報價，週二會列交易日 2、報價 1。首次保存的後續報價使用原有的市場、事實 ID、bundle 及數值；原本缺收盤價的一筆仍占其位置。
 
 `event_sequence.horizons` 並列第 1、5、20 個市場交易日與第 1、5、20 筆報價的目標日期。未到的已知開市日列 `pending`，無法確定日期列 `unknown_calendar`，區間太短列 `outside_report_range`。原事件工具使用同股首存後續值，跨市場時可能選到不同日期，對照值見 `event_study_close_target`。市場交易日的連續性與報價是否有足夠數值各自判讀。關於價格定義及來源能否比較，查原事件報告的 `status`、`reason` 與分母。[合成 CLI 驗收](../.scratch/m2-trading-calendar/issues/03-session-ordinal.md)

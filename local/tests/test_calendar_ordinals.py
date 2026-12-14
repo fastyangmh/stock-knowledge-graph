@@ -70,6 +70,27 @@ class EventCalendarTests(unittest.TestCase):
         report = json.loads(output.read_bytes())
         return report['event_sequence'] if event_id else report
 
+    def test_equivalent_thresholds_cannot_move_an_existing_event_id_to_an_earlier_anchor(self):
+        from history_fixtures import make_run
+        from local.bundle_audit import catalog
+        from local.event_study import analyze
+        self.start, self.end = '2020-08-18', '2020-08-24'
+        self.as_of = '2020-08-25T20:00:00+08:00'
+        first = make_run(self.root, 1, config={'revenue_yoy_pct': 30})
+        second = make_run(self.root, 2, config={'revenue_yoy_pct': 30.0})
+        old = analyze(catalog(self.runs)[1].values(), self.as_of, cohort_version=None)
+        def triggers(report):
+            return {e['run']: e['event_id'] for e in report['categories']['monthly_revenue']['events']
+                    if e['rule_id'] == 'revenue_yoy'}
+        ids = triggers(old)
+        self.assertEqual(set(ids), {first['run'], second['run']})
+        later = self.coverage(ids[second['run']], {}, weekdays=list(range(7)), success=False)
+        self.assertNotEqual(later.returncode, 0)
+        self.assertIn('event ID absent', later.stderr)
+        self.assertEqual(triggers(self.study()), {first['run']: ids[first['run']]})
+        seq = self.coverage(ids[first['run']], {}, weekdays=list(range(7)), name='first.json')
+        self.assertEqual(seq['anchor']['run'], first['run'])
+
     def test_open_monday_gap_preserves_tuesday_as_first_quote_and_second_session(self):
         first = self.anchor()
         self.save('2019-01-08', '121')
