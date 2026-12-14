@@ -24,6 +24,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 from .core import ROOT
+from .news_index import check_market_evidence, news_reference
 from .dates import iso_date, timestamp
 from .market_units import apply_review
 from .safety import exclusive_lock, guarded_private_path as _target
@@ -121,6 +122,8 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
         from .research_history import MAX_INPUT_BYTES, canonical
         # The attestation is stored independently with every selected observation.
         canonical(unit_review, max_bytes=MAX_INPUT_BYTES // len(requested))
+        if isinstance(unit_review, dict) and news_reference(unit_review):
+            raise ValueError('news cannot support market unit evidence')
     target = iso_date(expected_date)
     observed = timestamp(observed_at)
     if target > observed.astimezone(ZoneInfo("Asia/Taipei")).date():
@@ -254,6 +257,7 @@ def store(conn, payload, acquisition: str) -> int:
         conn.execute(SCHEMA)
         conn.execute(LATEST_VIEW)
         for record in payload["records"]:
+            check_market_evidence(record, source, payload['raw_sha256'])
             key = (source["source_id"], record["symbol"], record["trade_date"], payload["observed_at"])
             facts = (payload["raw_sha256"], encode_json(record).decode(), encode_json(source).decode(), acquisition)
             prior = conn.execute("SELECT raw_sha256,record_json,source_json,acquisition FROM market_price_observations WHERE source_id=? AND symbol=? AND trade_date=? AND observed_at=?", key).fetchone()

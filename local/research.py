@@ -21,9 +21,9 @@ from .collect_official import atomic_bytes
 from .dates import iso_date, timestamp
 from .export_json import export
 from .market_graph import attach_prices, HistoryBudget
-from .news_index import news_paths
+from .news_index import check_market_evidence, news_paths
 from .daily_audit import DAILY_DIRS, capture_paths
-from .research_history import (strict_json, canonical, record_snapshot, replay,
+from .research_history import (strict_json, canonical, record_snapshot_with_news_hashes, replay,
                                validate_symbols, utc_now, MAX_INPUT_BYTES)
 from .safety import private_path, exclusive_lock
 from .semantic import compute_semantic, DEFAULT_MODEL, INPUT_VERSION
@@ -175,12 +175,15 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         prior = _read_last(root)
         # Closing an uncommitted connection rolls back every staged observation.
         ledger_conn.execute("BEGIN IMMEDIATE")
-        snapshot = record_snapshot(ledger_conn, input_payload, enable_source_revisions=enable_source_revisions)
+        snapshot, news_hashes = record_snapshot_with_news_hashes(
+            ledger_conn, input_payload, enable_source_revisions=enable_source_revisions)
         cutoff = timestamp(known_at or utc_now()).isoformat(timespec="microseconds")
         payload, quality = replay(ledger_conn, stock_ids, cutoff)
         from .research_facts import build_facts, load_market_history
         market_history = load_market_history(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids),
             trade_date, cutoff, guarded(price_snapshots), HistoryBudget()) if prices_db else []
+        for item in market_history:
+            check_market_evidence(item['record'], item['source'], item['raw_sha256'], news_hashes)
         prices = [item for item in market_history if item["record"]["trade_date"] == trade_date]
         if prices_db and {"TW:"+item["record"]["symbol"] for item in prices} != stock_ids:
             raise ValueError("market coverage missing at known_at")

@@ -76,6 +76,8 @@
 
 ### P1-02｜單位、公告與人工抽檢
 
+[M3-18 新聞來源與單位佐證](../.scratch/m3-evidence-sources/issues/18-unit-evidence.md) 已驗行情與月營收寫入檢查及早截止保護。
+
 [M1-09 行情單位與交易範圍抽檢](../.scratch/private-research-ready/issues/09-market-unit-review.md) 已驗收七欄工具與版本隔離。兩市場原日的尺度與獨立參考仍待補件。
 
 [M1-08 月營收單位與獨立抽檢](../.scratch/private-research-ready/issues/08-financial-unit-review.md) 已驗收證據式換算、兩市場原件重播及企業揭露比較。

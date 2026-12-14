@@ -480,10 +480,11 @@ class NewsTests(unittest.TestCase):
         review = definition()
         review['evidence'][0]['url'] = 'https://data.gov.tw/dataset/11546'
         prices, raw = self.root/'prices.db', self.root/'prices'
-        ingest(CSV, 'twse', ['1000'], DAY, db=prices, output=raw, observed_at=OBS,
-               acquisition='local_file_unverified', unit_review=review)
         with self.assertRaisesRegex(ValueError, 'news'):
-            self.research(self.seed, prices_db=prices, price_snapshots=raw, trade_date=DAY)
+            ingest(CSV, 'twse', ['1000'], DAY, db=prices, output=raw, observed_at=OBS,
+                   acquisition='local_file_unverified', unit_review=review)
+        self.assertFalse(prices.exists())
+        self.assertFalse(raw.exists())
 
     def test_news_hash_cannot_be_the_original_for_a_private_review(self):
         self.indexed_bundle()
@@ -498,20 +499,60 @@ class NewsTests(unittest.TestCase):
         from local.market_prices import ingest
         from local.portable_backup import main
         from local.tests.test_market_unit_review import CSV, DAY, OBS, definition
-        self.indexed_bundle()
-        proof = self.root/'proof.txt'
-        proof.write_bytes(b'independent synthetic price evidence')
-        for field, value in [('url', 'https://data.gov.tw/dataset/11546'),
-                             ('sha256', hashlib.sha256(self.response.read_bytes()).hexdigest())]:
+        bundle = self.indexed_bundle()
+        index, = bundle.report['quality']['news_indexes']
+        for field, proof in [('raw_sha256', self.response), ('snapshot_sha256', self.output)]:
             with self.subTest(field=field):
                 prices, raw = self.root/(field+'.db'), self.root/field
                 review = definition()
-                evidence = review['evidence'][0]
-                evidence['sha256'] = hashlib.sha256(proof.read_bytes()).hexdigest()
-                evidence[field] = value
+                review['evidence'][0]['sha256'] = index[field]
                 ingest(CSV, 'twse', ['1000'], DAY, db=prices, output=raw, observed_at=OBS,
                        acquisition='local_file_unverified', unit_review=review)
+                extras = ['--raw', str(proof)] if proof == self.output else []
                 with self.assertRaises(SystemExit):
-                    main([*self.backup_args(), '--raw', str(self.manifest.parent), '--raw', str(proof),
+                    main([*self.backup_args(), '--raw', str(self.manifest.parent), *extras,
                           '--prices-db', str(prices), '--price-snapshots', str(raw),
                           '--output', str(self.root/('backup-'+field))])
+
+    def test_market_evidence_is_checked_before_appending_a_normalized_payload(self):
+        from local.market_prices import normalize, store
+        from local.tests.test_market_unit_review import CSV, DAY, OBS, definition
+        batch = normalize(CSV, 'twse', ['1000'], DAY, OBS, unit_review=definition())
+        batch['records'][0]['unit_review']['evidence'][0]['url'] = A
+        with sqlite3.connect(':memory:') as db:
+            with self.assertRaisesRegex(ValueError, 'news'):
+                store(db, batch, 'local_file_unverified')
+
+    def test_early_cutoff_does_not_authorize_a_market_review_using_later_news(self):
+        from local.market_prices import ingest
+        from local.tests.test_market_unit_review import CSV, DAY, OBS, definition
+        cutoff = self.research(self.seed).report['known_at']
+        self.capture(ROW)
+        self.normalize()
+        index, = self.research().report['quality']['news_indexes']
+        pending = json.loads(self.seed.read_bytes())
+        pending['metadata']['observed_at'] = '2020-11-10T00:00:00Z'
+        self.seed.write_bytes(canonical(pending))
+        previous = (self.runs/'latest.json').read_bytes()
+        versions = set(self.runs.iterdir())
+        for field in ('raw_sha256', 'snapshot_sha256', 'independent'):
+            with self.subTest(field=field):
+                prices, raw = self.root/(field+'.db'), self.root/field
+                review = definition()
+                if field != 'independent':
+                    review['evidence'][0]['sha256'] = index[field]
+                ingest(CSV, 'twse', ['1000'], DAY, db=prices, output=raw, observed_at=OBS,
+                       acquisition='local_file_unverified', unit_review=review)
+                args = dict(prices_db=prices, price_snapshots=raw, trade_date=DAY, known_at=cutoff)
+                if field == 'independent':
+                    bundle = self.research(self.seed, **args)
+                    self.assertNotIn('news_indexes', bundle.report['quality'])
+                    self.assertEqual(len(bundle.facts['facts']), 1)
+                    self.assertNotIn(index['raw_sha256'], json.dumps(bundle.report))
+                    continue
+                with self.assertRaisesRegex(ValueError, 'news'):
+                    self.research(self.seed, **args)
+                self.assertEqual(previous, (self.runs/'latest.json').read_bytes())
+                self.assertEqual(versions, set(self.runs.iterdir()))
+                with sqlite3.connect(self.db) as db:
+                    self.assertEqual(db.execute('SELECT count(*) FROM research_snapshots').fetchone(), (2,))

@@ -116,6 +116,12 @@ def news_reference(row, hashes=None):
                for ref in _references(row))
 
 
+def check_market_evidence(record, source, raw_sha256, news_hashes=frozenset()):
+    if (raw_sha256 in news_hashes or news_reference(record, news_hashes)
+            or news_reference(source, news_hashes)):
+        raise ValueError('news cannot support a market observation')
+
+
 def news_snapshot(snapshot):
     if not isinstance(snapshot, dict):
         raise ValueError('invalid snapshot for news audit')
