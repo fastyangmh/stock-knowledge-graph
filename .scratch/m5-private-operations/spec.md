@@ -39,3 +39,4 @@
 - [P2-05 量測精確搜尋的成本與容量上限](issues/03-scale.md)
 - [OPS-01 分階段手動更新到已稽核的私有研究版本](issues/04-manual-update.md)
 - [來源收據格式](issues/05-receipts.md)
+- [OPS-01 手動盤後預覽輸入覆蓋](issues/06-preview-input.md)

@@ -214,6 +214,8 @@
 
 **進度**　[M5-04](../.scratch/m5-private-operations/issues/04-manual-update.md) 已提供[手動更新入口](MANUAL_UPDATE.md)。兩市各自驗證已保存原件、線上擷取、重送及整組還原。市場成交日只有一日的核對，未證明每日穩定，也未啟用排程。
 
+[M5-06 手動盤後預覽](../.scratch/m5-private-operations/issues/06-preview-input.md) 已驗空輸入與缺股不再由舊庫補足。真實成分股仍依 HOLD-01 暫緩。
+
 ### REL-01｜正式公開
 
 **前置：** P0-02、P1-01、P1-02及所採用來源的權利／署名檢查；完成真實私有端到端驗收。
