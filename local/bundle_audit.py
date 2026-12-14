@@ -46,6 +46,7 @@ class Bundle:
     anchored: bool
     facts: dict | None = None
     revision_parent_evidence: str = "not_applicable"
+    pending_revisions: tuple[dict, ...] = ()
 
     def summary(self):
         return {"run": self.report["run"], "status": "valid",
@@ -180,6 +181,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
     visible_daily_source = daily_snapshot(manifest) or any(
         daily_node(node) for g in graphs.values() for node in g['nodes'])
     parent_evidence = "not_applicable"
+    pending_revisions = ()
     if "research_facts" in report:
         index = report["research_facts"]
         _require(isinstance(index, dict), "invalid_facts_index")
@@ -221,6 +223,12 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
             if any("revision_payload" in item for item in archived):
                 parent_evidence = "unavailable_legacy"
         market_items = validate_facts(facts, report, archived_snapshots=archived, graphs=graphs)
+        # Reuse only the captured, validated bytes. Never reread notice files after audit.
+        from .source_revisions import activation, revision_entry
+        pending_revisions = tuple(
+            revision_entry(item, stock_ids) for item in archived
+            if "revision_payload" in item and activation(item["revision_payload"]) > cutoff
+        )
         if "market_notices" in facts:
             from .market_notices import audit_bundle_prices
             audit_bundle_prices(market_items, facts["scope"]["market"]["trade_date"], report, graphs, alerts)
@@ -251,7 +259,7 @@ def audit_bundle(root, run_id, *, expected_report_sha=None, max_bytes=MAX_BUNDLE
                  "market_notice_facts_missing")
     audit_news(report['quality'], facts, captured, digests, graphs, manifest)
     return Bundle(report, digests["report.json"], manifest, graphs, data_files,
-                  alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence)
+                  alerts, read_bytes, expected_report_sha is not None, facts, parent_evidence, pending_revisions)
 
 
 def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):

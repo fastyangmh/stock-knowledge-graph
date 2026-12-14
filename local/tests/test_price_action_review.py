@@ -217,6 +217,18 @@ class PriceActionReviewTests(unittest.TestCase):
         self.assertEqual(row['unknown_interval_coverage'], [])
         self.assertNotIn('action_coverage_unknown', row['warnings'])
 
+    def test_alert_quality_keeps_field_scope_definitions_separate(self):
+        from local.alert_quality import build
+        from test_market_unit_review import definition
+
+        self.bundle("2019-12-30", "20", review=definition(), prior_day="2019-12-28")
+        self.bundle("2019-12-31", "22", prior_day="2019-12-30",
+                    review={**definition(), "field_scopes": {"close": "regular_oddlot_afterhours"}})
+        groups = build(self.root / "runs", T1)["definition_groups"]
+        prices = [g for g in groups if g["rule_id"] == "price_change"]
+        self.assertEqual(len(prices), 2)
+        self.assertEqual([g["first_saved"]["evaluable"] for g in prices], [1, 1])
+
     def test_changed_scope_of_closing_price_prevents_interval_and_alert_comparison(self):
         from local.bundle_audit import audit_bundle
         from local.research_compare import compare

@@ -358,6 +358,20 @@ def active_heads(entries, cutoff):
     return heads
 
 
+def notice_statuses(history, cutoff):
+    """Describe each notice in a replay-ordered history known at cutoff."""
+    heads = active_heads(history, cutoff)
+    for entry in history:
+        n = entry['notice']
+        if activation(entry) > cutoff:
+            status = 'pending_effective'
+        elif heads[n['symbol'], n['trade_date']] is not entry:
+            status = 'superseded'
+        else:
+            status = 'withdrawn' if n['action'] == 'withdraw' else 'active'
+        yield entry, status
+
+
 def withdrawn_stocks(entries, day, cutoff):
     return {'TW:' + symbol for (symbol, trade_date), entry in active_heads(entries, cutoff).items()
             if trade_date == day and entry['notice']['action'] == 'withdraw'}
@@ -427,15 +441,8 @@ def inspect_prices(args):
                                args.output, budget=HistoryBudget(), notice_history=history)
     for item in observations:
         item['record_sha256'] = record_sha256(item['record'])
-    heads = active_heads(history, cutoff)
-    for entry in history:
-        n = entry['notice']
-        if activation(entry) > cutoff:
-            entry['status'] = 'pending_effective'
-        elif heads[n['symbol'], n['trade_date']] is not entry:
-            entry['status'] = 'superseded'
-        else:
-            entry['status'] = 'withdrawn' if n['action'] == 'withdraw' else 'active'
+    for entry, status in notice_statuses(history, cutoff):
+        entry['status'] = status
     return {'known_at': args.known_at, 'notices': history, 'observations': observations}
 
 
