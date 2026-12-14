@@ -74,3 +74,46 @@ uv run --locked python -m local.bundle_audit --root "$p/runs"
 - `issuer_review.status` 為 `equal` 才採用核實定義。未比對及 `value_mismatch` 保留來源數值與 `source_reported`，不算抽檢成功。審閱時間決定該欄可得時間，原始取得時間決定修訂排序，ledger 另記首次登錄。原截止重播不提前套用後來核對的結果。
 - [整組備份](OPERATIONS.md#私有研究整組備份與還原) 時，原件和審閱檔列入 `--raw`，每份輸入各用一次 `--input`。
 - 明示缺值的版本可作為同一欄位後續更正的父證據。資產負債表通知須完整沿用目標的來源物件，包含市場、產業與報表。損益表仍可用 `source_id`、`provider`、`url` 三欄通知，若附上市場、產業或表別，須與資料集一致。替代列若提供 `measure`，必須與指標映射一致。選填的 `source_year`、`source_quarter` 及 `period_end_basis` 必須與通知目標的曆季期末一致。手工更正及重新發布的替代列沒有完整的新 CSV 審閱證據，使用 `source_reported`，不可沿用舊版 `issuer_review` 或已確認定義。以更正通知及父版本追溯來源，替代列省略 `raw_sha256`、`source_record`、`source_report_date` 與 `source_field`。新原件與核對紀錄須分開留存。
+
+## 現金流量表人工核對
+
+只處理[兩期環球晶資料](DATA_SOURCES.md#季度現金流量表)。按原表當期欄人工記錄，金額用新台幣仟元。
+先在本機另存筆記檔案的 SHA256，匯入時提供該值。命令只讀本機，格式參考
+[合成案例](../local/tests/test_quarterly_cashflow.py)。
+
+```bash
+uv run --locked python -m local.quarterly_cashflow \
+  --notes local/private/review.json --sha256 "$NOTE_SHA256" \
+  --output local/private/normalized-review.json
+```
+
+筆記為 UTF-8 JSON，最多 32 KiB。鍵名與內容如下。
+
+- `schema_version` 固定為 `issuer-cashflow-notes-v1`，`symbol` 為 `6488` 字串，
+  `period_end` 為 `2025-09-30` 或 `2026-09-30`。含時區的 `observed_at` 記實際完成核對時間。
+  台北日期至少為通過日，不能在未來。發布欄保守使用核對時間，另存董事會日期，實際可得時間還須等到登錄。
+- `editions` 依中文、英文順序各有 `url`、`view_sha256`、`retrieved_at`、`context` 與 `cells`。
+  個別取得時間須含時區，不早於董事會通過日的台北零時，也不可晚於核對時間。
+  使用表列連結。兩份暫閱文件雜湊各為相異的 64 位小寫十六進位字串。程式僅檢查格式與相異性，
+  未存 PDF，不能重新驗證頁面內容或確認網址仍提供同版。
+- `context` 內的 `period_start` 是當年 1 月 1 日，`period_end` 與外層相同，皆為 YYYY-MM-DD。
+  `unit` 為 `TWD_thousands`，`report_basis` 為 `cumulative`，`statement_scope` 為
+  `consolidated`。僅 2026 英文簡明版必須填 `not_stated`。
+- `cells` 的六個鍵依下表。各有 `locator`（頁、欄與列的定位文字，最多 256 字）
+  與 `raw_value`（整數字串，可用千分位、正負號或括號負數，絕對值小於 2 的 53 次方）。
+  明示缺值用 `--`、`-` 或 `N/A`。兩版逐欄比對，缺值與零不互換。
+
+| 欄位 | 意義 | 研究基準 |
+| --- | --- | --- |
+| `operating_cash_flow` | 營業活動淨流量 | 期內累計 |
+| `investing_cash_flow` | 投資活動淨流量 | 期內累計 |
+| `financing_cash_flow` | 籌資活動淨流量 | 期內累計 |
+| `opening_cash_equivalents` | 期初現金及約當現金 | 期初時點 |
+| `closing_cash_equivalents` | 期末現金及約當現金 | 期末時點 |
+| `net_change_cash_equivalents` | 現金及約當現金淨增減 | 期內累計 |
+
+最後三欄齊全時驗算期初加淨增減等於期末。匯率變動另有影響，三活動合計不能取代淨增減。
+每期有獨立來源識別。相同內容重送沿用原登錄，同期同時不同筆記拒收，變更須用新時間與新輸出路徑。
+較晚完整筆記可取代前次六欄，包含明示缺值。第一次全缺不建立數值觀察。未支援正式通知。
+私有快照、ledger、報告、事實與備份含筆記，請勿填入無關文字或敏感資訊。
+稽核由筆記重建完整正規化版本與最新各欄，無法驗證整套私有檔案同時遭改寫的真偽。

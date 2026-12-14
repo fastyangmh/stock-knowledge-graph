@@ -19,11 +19,33 @@ def period_end(roc_year, quarter):
     return date(year, month, calendar.monthrange(year, month)[1])
 
 
+CASHFLOW_VERSION = 'issuer-cashflow-notes-v1'
+CASHFLOW_PREFIX = 'issuer_cashflow_notes_'
+
+
+def cashflow_snapshot(snapshot):
+    if not isinstance(snapshot, dict):
+        return False
+    metadata = snapshot.get('metadata')
+    return (isinstance(metadata, dict) and metadata.get('adapter_version') == CASHFLOW_VERSION
+            or any(isinstance(source, dict) and str(source.get('source_id')).startswith(CASHFLOW_PREFIX)
+                   for source in snapshot.get('sources', [])))
+
+
+def cashflow_input(payload):
+    return cashflow_snapshot(payload) or any(
+        row.get('normalization_version') == CASHFLOW_VERSION
+        for group in ('financial_metrics', 'chip_metrics') for row in payload.get(group, []))
+
+
 def quarterly_receipt(payload):
     """Return the identity and checksum of the evidence observed at one time."""
     if 'source_revision' in payload:
         return None
     metadata = payload['metadata']
+    if cashflow_input(payload):
+        from .cashflow_notes import note_receipt
+        return note_receipt(payload)
     if metadata.get('adapter_version') == 'mops-quarterly-v1':
         receipt, observed = validate_acquisition(payload, payload['financial_metrics'], complete=True)
         validate_cells(payload, receipt, observed)
@@ -71,7 +93,16 @@ def missing_cells(payload):
     """Read explicit source markers, including those written by the first v1 adapters."""
     metadata = payload['metadata']
     adapter = metadata.get('adapter_version')
-    if 'source_revision' in payload or adapter != 'mops-quarterly-v1':
+    if 'source_revision' in payload:
+        return
+    if adapter == CASHFLOW_VERSION:
+        document, = payload['documents']
+        for cell in missing_markers(metadata):
+            yield dict(source_id=document['source_id'], stock_id=document['stock_ids'][0],
+                       period_end=document['period_end'], period_type='quarter',
+                       metric=cell['metric'], available_at=metadata['observed_at'])
+        return
+    if adapter != 'mops-quarterly-v1':
         return
     source, = payload['sources']
     sid = source['source_id']

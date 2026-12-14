@@ -84,7 +84,7 @@
 **完成條件：** 抽樣清單、原始來源、差異／容許誤差、單位結論與待解項均有記錄；差異報告不被當成成功驗收，零筆比較也不算成功。不明尺度仍保留 `source_reported`，不擅自乘1,000。轉成可比較單位時有明確版本、遷移與舊資料不可靜默混用測試。
 
 ### P1-03｜季度財報
-[M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。現金流、三表與月營收混庫及未列組合仍待驗。
+[M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。[M3-03 現金流人工核對](../.scratch/m3-evidence-sources/issues/03-cashflow.md) 支援一家兩期。[M3-08 現金流原件及獨立佐證](../.scratch/m3-evidence-sources/issues/08-cashflow-sources.md)、三表與月營收混庫及未列組合仍待驗。
 
 **工作：** 按市場×一般業／金融／保險等產業×資產負債／損益／現金流量表建立mapping；不可把保險業API當成全市場通用格式。每一實際採用資料集獨立核對使用條件。
 

@@ -5,8 +5,8 @@ import re
 from itertools import chain
 
 from .dates import timestamp
-from .quarterly_observations import (audit_quarterly_facts, missing_cells, observation_rank,
-                                     validate_quarterly_replacement)
+from .quarterly_observations import (audit_quarterly_facts, cashflow_input, missing_cells,
+                                     observation_rank, validate_quarterly_replacement)
 from .quarterly_sources import MOPS
 
 KEY_FIELDS = {
@@ -75,6 +75,8 @@ def validate_envelope(payload):
     validate_notice(notice)
     if [row['source_id'] for row in payload.get('sources', [])] != [notice['source_id']]:
         raise ValueError('unknown or ambiguous revision source')
+    if cashflow_input(payload):
+        raise ValueError('cash-flow corrections require a complete dated note')
     spec = MOPS.get(notice['source_id'])
     if spec:
         spec.validate_identity(payload['sources'][0], allow_omitted=spec.allows_compact_notice)
