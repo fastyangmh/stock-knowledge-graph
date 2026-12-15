@@ -216,6 +216,8 @@
 
 [M5-06 手動盤後預覽](../.scratch/m5-private-operations/issues/06-preview-input.md) 已驗空輸入與缺股不再由舊庫補足。真實成分股仍依 HOLD-01 暫緩。
 
+[M5-07 聯集匯入回歸](../.scratch/m5-private-operations/issues/07-union-import-test.md) 已能單獨執行，使用合成名單核對私有輸出。
+
 ### REL-01｜正式公開
 
 **前置：** P0-02、P1-01、P1-02及所採用來源的權利／署名檢查；完成真實私有端到端驗收。

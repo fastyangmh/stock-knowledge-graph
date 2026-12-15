@@ -40,3 +40,4 @@
 - [OPS-01 分階段手動更新到已稽核的私有研究版本](issues/04-manual-update.md)
 - [來源收據格式](issues/05-receipts.md)
 - [OPS-01 手動盤後預覽輸入覆蓋](issues/06-preview-input.md)
+- [OPS-01 聯集匯入獨立回歸](issues/07-union-import-test.md)
