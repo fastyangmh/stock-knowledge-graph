@@ -68,3 +68,66 @@ CLI 印出私有 `<root>/<market>/jobs/<job>/report.json` 的位置。各次紀�
 ## 多個工作的整組備份
 
 停止寫入後，依[整組備份手冊](OPERATIONS.md)保存所有版本及其引用。各個工作的 `input.json` 有相同檔名，請將不同內容各自複製到新建的私有目錄，檔名用工作 ID 區分，例如 `first.json` 與 `next.json`。逐檔核回研究報告的 `input_sha256`，再分別傳入 `--input`。相同雜湊可共用一份。不同工作的原件及設定也須保留各自的目錄層級與相對附件，避免同名衝突。還原後以 `verify`、目錄稽核與事件重播檢查，再另行確認工作紀錄與計畫。研究備份本身不會把手動工作復原成可續跑狀態。
+
+## 兩個交易日的手動更新
+
+2026-12-15 在 WSL2 複製前次已完成的兩份私有市場工作區，每市沿用兩檔股票。
+兩批都在臺北 12 月 15 日取得。前批公司及月營收出表日與行情交易日為 12 月 14 日，
+後批均為 12 月 15 日。兩市各用市場成交原件確認這兩日開市。新收據的公司與月營收檔
+雜湊均改變，月營收仍是 11 月，每市六筆營收相關數值皆與前批相同。
+
+1. 保留舊工作。新計畫沿用同一市場與核准來源，更新 `calendar` 及 `trade_date`，
+   另用新工作 ID，依[執行](#執行)先跑到 `--through prices`。上櫃公司來源有四次 DNS 失敗，
+   各次退出 2，已驗來源數為零，舊成功指標未變。解析恢復後以相同計畫和工作續跑。
+   兩市各新增兩筆行情，原始雜湊與稍早保存的同日檔案相符。
+2. 在上述已存工作副本跑到 `--through research`，確認候選仍在工作內，正式目錄只有舊版。
+   再完成稽核，核回 `previous_run`。依序重送新、舊工作，各自指向原有版本，
+   行情新增數為零，最新成功指標不變。兩類提醒分列。每市新版的完整數值含兩日共四筆行情，
+   報告的 `market_observations` 只列當日兩筆。兩份財務輸入可分別追溯，沒有增加營收月份。
+3. 每市依[多個工作的整組備份](#多個工作的整組備份)帶入行情庫與原件、兩份輸入、
+   計畫、兩個工作目錄及各自的日曆目錄。上市還原 107 檔、上櫃 115 檔，各兩版、42 個引用。
+   核回檔案與兩庫登錄。另在還原副本使用前版的 `known_at`、輸入及交易日，
+   以 `local.research` 加上 `--alerts` 和獨立輸出目錄重播，完整數值和提醒均與前版相同。
+
+上述紀錄只涵蓋同一天內兩次手動取得，不能證明連日穩定到件。未測 NAS 或啟用排程。
+
+### 在還原副本重播前版
+
+以下限定上述兩版的配置。備份時把舊工作的輸入及計畫分別命名為 `live.json`、
+`live-plan.json`。每市使用一份另行還原的可寫副本，研究會開啟該副本的資料庫。
+在專案根目錄將 `RESTORE` 設為該市副本根目錄，`REPLAY` 設為另一路徑下尚不存在的
+私有目錄。從舊計畫讀取市場、股票和交易日，從前版報告讀取截止。
+此範例已用兩市還原副本各核對一次，均退出 0，另計於 M5-04 的 24 次 CLI 之外。
+
+```bash
+uv run --locked python - "$RESTORE" "$REPLAY" <<'PY'
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+root, output = (Path(arg).resolve() for arg in sys.argv[1:])
+if output.exists() or root in output.parents:
+    raise SystemExit("請指定還原目錄以外的新輸出位置")
+plan = json.loads((root / "config/live-plan.json").read_bytes())
+latest = json.loads((root / "runs/latest.json").read_bytes())
+prior = root / "runs" / latest["previous_run"]
+report = json.loads((prior / "report.json").read_bytes())
+for name in ("ledger.db", "prices.db"):
+    if not (root / name).is_file():
+        raise SystemExit(f"還原副本缺 {name}")
+subprocess.run([
+    sys.executable, "-m", "local.research",
+    "--input", root / "inputs/live.json", "--symbols", *plan["symbols"],
+    "--history-db", root / "ledger.db", "--output-root", output,
+    "--known-at", report["known_at"], "--prices-db", root / "prices.db",
+    "--price-snapshots", root / "prices", "--trade-date", plan["trade_date"],
+    "--price-market", plan["market"], "--alerts", "--analysis", "none",
+], check=True)
+subprocess.run([sys.executable, "-m", "local.bundle_audit", "--root", output], check=True)
+run = json.loads((output / "latest.json").read_bytes())["run"]
+for name in ("research-facts.json", "alerts.json"):
+    if json.loads((prior / name).read_bytes()) != json.loads((output / run / name).read_bytes()):
+        raise SystemExit(f"{name} 與前版不符")
+PY
+```
