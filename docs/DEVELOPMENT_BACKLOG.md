@@ -114,7 +114,7 @@
 [M3-13 晚到舊檔回歸](../.scratch/m3-evidence-sources/issues/13-backfill-regression.md) 已分開核對可重播內容與每次輸出的時間。
 [M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，仍待其他獨立查驗與正式修訂。
 [M3-07 產業分類](../.scratch/m3-evidence-sources/issues/07-industry.md) 已驗兩市 2026 年第三季及同源對照，
-[M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 追蹤獨立佐證和跨期缺口。
+[M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 已核對主檔日期與集保月表，上市缺列十個代號均見於 2026 年 11 月 TDR 月表。季表收錄範圍、同期獨立分類、跨期與明示通知仍待核對。
 [M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
 [M3-16 金管會新聞稿](../.scratch/m3-evidence-sources/issues/16-fsc-rss.md) 已驗私有 RSS 與雙來源重播，
 [M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗兩次收據重播及同源 API 四筆差異的後續核對，跨期內容變動、獨立佐證和正式通知待驗。
