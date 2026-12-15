@@ -1,17 +1,36 @@
 """MOPS balance-sheet resources and their reviewed CSV columns."""
 
-TOTALS = {
-    '資產總計': ('total_assets', 'amount'),
-    '負債總計': ('total_liabilities', 'amount'),
-    '權益總計': ('total_equity', 'amount'),
-    '歸屬於母公司業主之權益合計': ('equity_attributable_to_owners_of_parent', 'amount'),
-    '每股參考淨值': ('book_value_per_share', 'per_share'),
-}
+
+def common_balance_fields(parent_equity_field):
+    return {
+        '資產總計': ('total_assets', 'amount'),
+        '負債總計': ('total_liabilities', 'amount'),
+        '權益總計': ('total_equity', 'amount'),
+        parent_equity_field: ('equity_attributable_to_owners_of_parent', 'amount'),
+        '每股參考淨值': ('book_value_per_share', 'per_share'),
+    }
+
+
+TOTALS = common_balance_fields('歸屬於母公司業主之權益合計')
 GENERAL = {**TOTALS, '流動資產': ('current_assets', 'amount')}
 FINANCIAL = {**TOTALS, '貼現及放款－淨額': ('net_loans_and_discounts', 'amount')}
 INSURANCE = {**TOTALS, '保險合約資產': ('insurance_contract_assets', 'amount')}
 
+SECURITIES_FUTURES = {
+    **common_balance_fields('歸屬於母公司業主權益合計'),
+    '流動資產': ('current_assets', 'amount'),
+}
+
+FINANCIAL_HOLDING = {
+    **common_balance_fields('歸屬於母公司業主之權益'),
+    '現金及約當現金': ('cash_and_cash_equivalents', 'amount'),
+}
+
 SOURCES = {
+    94834: ('TWSE', 'mixed_industry', 'balance', GENERAL),
+    94832: ('TWSE', 'financial_holding', 'balance', FINANCIAL_HOLDING),
+    94830: ('TWSE', 'securities_futures', 'balance', SECURITIES_FUTURES),
+    91966: ('TPEx', 'securities_futures', 'balance', SECURITIES_FUTURES),
     91967: ('TPEx', 'general', 'balance', GENERAL),
     94829: ('TWSE', 'financial', 'balance', FINANCIAL),
     94833: ('TWSE', 'insurance', 'balance', INSURANCE),
@@ -24,6 +43,91 @@ EQUITY_COLUMNS = (
     '預收股款（權益項下）之約當發行股數（單位：股）', '母公司暨子公司所持有之母公司庫藏股股數（單位：股）',
 )
 ADDITIONAL_FIELDS = {
+    'mixed_industry': (
+        '非流動資產',
+        '流動負債',
+        '非流動負債',
+        '股本',
+        '權益－具證券性質之虛擬通貨',
+        '資本公積',
+        '保留盈餘',
+        '其他權益',
+        '庫藏股票',
+        '共同控制下前手權益',
+        '非控制權益',
+        '待註銷股本股數（單位：股）',
+        '預收股款（權益項下）之約當發行股數（單位：股）',
+        '母公司暨子公司所持有之母公司庫藏股股數（單位：股）',
+    ),
+    'financial_holding': (
+        '存放央行及拆借金融同業',
+        '透過損益按公允價值衡量之金融資產',
+        '透過其他綜合損益按公允價值衡量之金融資產',
+        '按攤銷後成本衡量之債務工具投資',
+        '避險之金融資產',
+        '附賣回票券及債券投資',
+        '應收款項－淨額',
+        '本期所得稅資產',
+        '待出售資產－淨額',
+        '待分配予業主之資產－淨額',
+        '貼現及放款－淨額',
+        '保險合約資產及再保險合約資產－淨額',
+        '採用權益法之投資－淨額',
+        '受限制資產－淨額',
+        '其他金融資產－淨額',
+        '投資性不動產－淨額',
+        '不動產及設備－淨額',
+        '使用權資產－淨額',
+        '無形資產－淨額',
+        '遞延所得稅資產',
+        '其他資產－淨額',
+        '央行及金融同業存款',
+        '央行及同業融資',
+        '透過損益按公允價值衡量之金融負債',
+        '避險之金融負債',
+        '附買回票券及債券負債',
+        '應付商業本票－淨額',
+        '應付款項',
+        '本期所得稅負債',
+        '與待出售資產直接相關之負債',
+        '存款及匯款',
+        '應付債券',
+        '其他借款',
+        '特別股負債',
+        '負債準備',
+        '其他金融負債',
+        '保險合約負債及再保險合約負債',
+        '租賃負債',
+        '遞延所得稅負債',
+        '其他負債',
+        '股本',
+        '資本公積',
+        '保留盈餘',
+        '其他權益',
+        '庫藏股票',
+        '共同控制下前手權益',
+        '非控制權益',
+        '待註銷股本股數（單位：股）',
+        '預收股款（權益項下）之約當發行股數（單位：股）',
+        '母公司暨子公司所持有之母公司庫藏股股數（單位：股）',
+    ),
+    'securities_futures': (
+        '非流動資產',
+        '流動負債',
+        '非流動負債',
+        '股本',
+        '權益－具證券性質之虛擬通貨',
+        '資本公積',
+        '保留盈餘（或累積虧損）',
+        '其他權益',
+        '庫藏股票',
+        '共同控制下前手權益',
+        '合併前非屬共同控制股權',
+        '非控制權益',
+        '待註銷股本股數（單位：股）',
+        '預收股款（權益項下）之約當發行股數（單位：股）',
+        '母公司暨子公司持有之母公司庫藏股股數（單位：股）',
+    ),
     'general': (*EQUITY_COLUMNS, '非流動資產', '流動負債', '非流動負債'),
     'financial': (
         *EQUITY_COLUMNS,

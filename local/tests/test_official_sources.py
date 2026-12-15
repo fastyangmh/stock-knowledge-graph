@@ -15,6 +15,8 @@ class OfficialSourceTests(unittest.TestCase):
             (91995, 't187ap06_L_basi.csv'), (92000, 't187ap06_L_ins.csv'),
             (91996, 't187ap06_L_bd.csv'), (94852, 't187ap06_O_bd.csv'),
             (91999, 't187ap06_L_fh.csv'), (92001, 't187ap06_L_mim.csv'),
+            (94830, 't187ap07_L_bd.csv'), (91966, 't187ap07_O_bd.csv'),
+            (94832, 't187ap07_L_fh.csv'), (94834, 't187ap07_L_mim.csv'),
         ):
             with self.subTest(dataset=dataset):
                 sid = f'mops_{dataset}'

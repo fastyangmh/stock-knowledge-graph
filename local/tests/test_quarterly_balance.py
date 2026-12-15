@@ -35,6 +35,62 @@ class BalanceImportTests(unittest.TestCase):
     def research(self):
         return research(self.root, self.output, '1234')
 
+    def test_sector_balance_rejects_wrong_statement_resource_and_column_drift(self):
+        self.dataset = 94832
+        resource = 't187ap07_L_fh.csv'
+        header = HEADERS['94832']
+        changed = ['歸屬於母公司業主之權益合計' if c == '歸屬於母公司業主之權益' else c
+                   for c in header]
+        for filename, columns, error in (
+            ('t187ap07_L_basi.csv', header, 'unapproved resource'),
+            (resource, HEADERS['91999'], 'missing quarterly fields'),
+            (resource, changed, 'missing quarterly fields'),
+            (resource, [*header, '新欄'], 'unknown quarterly fields'),
+        ):
+            with self.subTest(filename=filename, error=error, width=len(columns)):
+                self.resource = filename
+                self.save(columns)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.normalize()
+                self.assertFalse(self.output.exists())
+
+    def test_sector_balance_preserves_exact_parent_column_and_period_end_values(self):
+        self.check_sector_balance(
+            dataset=94830, filename='t187ap07_L_bd.csv', market='TWSE', sector='securities_futures',
+            parent='歸屬於母公司業主權益合計', column='流動資產', metric='current_assets')
+        self.check_sector_balance(
+            dataset=91966, filename='t187ap07_O_bd.csv', market='TPEx', sector='securities_futures',
+            parent='歸屬於母公司業主權益合計', column='流動資產', metric='current_assets')
+        self.check_sector_balance(
+            dataset=94832, filename='t187ap07_L_fh.csv', market='TWSE', sector='financial_holding',
+            parent='歸屬於母公司業主之權益', column='現金及約當現金', metric='cash_and_cash_equivalents')
+        self.check_sector_balance(
+            dataset=94834, filename='t187ap07_L_mim.csv', market='TWSE', sector='mixed_industry',
+            parent='歸屬於母公司業主之權益合計', column='流動資產', metric='current_assets')
+
+    def check_sector_balance(self, *, dataset, filename, market, sector, parent, column, metric):
+        with self.subTest(dataset=dataset):
+            root = self.root / str(dataset)
+            root.mkdir()
+            output = root / 'normalized.json'
+            row = {**self.row, parent: '-7', column: '3', '每股參考淨值': '--'}
+            save_csv(root, dataset, filename, row)
+            payload = normalize_csv(root / 'manifest.json', dataset, '1234', output)
+            source, = payload['sources']
+            self.assertEqual((source['market'], source['sector'], source['statement']),
+                             (market, sector, 'balance'))
+            missing, = payload['metadata']['missing_values']
+            self.assertEqual(missing['source_field'], '每股參考淨值')
+            facts = research(root, output, '1234').facts['facts']
+            self.assertEqual({f['source_field']: (f['metric'], f['value']) for f in facts}, {
+                '資產總計': ('total_assets', 40), '負債總計': ('total_liabilities', 0),
+                '權益總計': ('total_equity', 40), column: (metric, 3),
+                parent: ('equity_attributable_to_owners_of_parent', -7),
+            })
+            for fact in facts:
+                self.assertEqual((fact['period_end'], fact['report_basis'], fact['unit']),
+                                 ('2020-09-30', 'point_in_time', 'source_reported'))
+
     def test_equity_parent_equity_and_book_value_are_separate_period_end_observations(self):
         self.save()
         payload = self.normalize()
