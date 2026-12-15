@@ -122,3 +122,20 @@ uv run --locked python -m local.alert_quality \
 選用 `--calendar PATH` 讀取[市場日曆](CALENDAR_COVERAGE.md)，最多 32 MiB。可重複指定 `--action-manifest PATH` 讀取最多 32 份[上櫃 11633 收據](PRICE_ACTION_REVIEW.md)。只將各版 `known_at` 前可見的證據帶入該次 `price_context`。在最早至最晚觀察日內列開市卻無觀察的日期、日曆衝突、未知日數。同一版本內任一股票的同市場行情都可反證休市，`conflicting_observations` 列出一筆當版完整事實或舊版提醒證據。個股開市缺口只查該股視窗。若需跨版本核查，請使用市場日曆報告。若觀察日期完整而市場缺漏、混用或尚無日曆，整段日數列為未知。缺日期無法界定完整區間時只保留警告。實際逐日查詢日曆累計上限為 50,000 日與 1,000,000 次逐日查表。上櫃除權息只列首日後至末日含當日的正例與原始列號，分割、減資及整段涵蓋仍未知。
 
 未還原除權息、漏日或晚到修訂都可能改變數學觸發。旁證不改寫原提醒。當前樣本無獨立誤報標籤，無法據此判斷投資成效。見[逐條實測與缺口](../.scratch/m4-research-quality/issues/03-alert-samples.md)。
+
+## 兩日行情與公司行為補驗
+
+[兩日實測](../.scratch/m4-research-quality/issues/03-alert-samples.md)沿用前次選股與 11 月營收。
+以原庫關閉後的私有副本執行，每市場獨立。保留原件、收據、資料庫、研究版本和早截止。
+
+1. 以[兩市行情](MARKET_PRICES.md)的 `local.market_prices --input` 匯入新交易日，
+   指定原市場、代號、`--expected-date`、行情庫副本與原件目錄副本。
+2. 以相同財務輸入和研究歷史執行兩次 `local.research`，採新交易日、
+   `--alerts --max-information-nodes 0`。各次完成後用 `local.bundle_audit` 檢查歷史。
+3. 先後以原庫最後完成時間與新截止執行 `local.alert_quality` 和 `local.event_study`。
+   提醒品質另指定 `--calendar` 與 `--action-manifest`。兩日開市證據依
+   [上市 11672](https://data.gov.tw/dataset/11672) 與[上櫃 11370](https://data.gov.tw/dataset/11370)
+   當日成交欄核對。[上櫃 11633](PRICE_ACTION_REVIEW.md) 只取前收盤日後至當日的正例。
+   各原件按實際取得和保存時間使用，不能回填到較早版本。
+4. 以 `local.portable_backup` 整組備份、驗證及還原。將日曆與其相對路徑原件、
+   除權息收據和兩日行情原件列入備份。從還原目錄以相同截止再產生兩份報告比對。
