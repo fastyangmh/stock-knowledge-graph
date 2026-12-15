@@ -41,3 +41,4 @@
 - [來源收據格式](issues/05-receipts.md)
 - [OPS-01 手動盤後預覽輸入覆蓋](issues/06-preview-input.md)
 - [OPS-01 聯集匯入獨立回歸](issues/07-union-import-test.md)
+- [P0-03 同機兩顆實體磁碟的封存與還原](issues/08-independent-media.md)
