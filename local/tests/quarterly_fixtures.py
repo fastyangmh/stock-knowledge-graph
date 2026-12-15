@@ -11,6 +11,11 @@ from local.research import run
 HEADERS = json.loads((Path(__file__).parent/'fixtures/quarterly_headers.json').read_text())
 
 
+def quarterly_row(company, fields):
+    return {'出表日期': '1091110', '年度': '109', '季別': '3', '公司代號': '1234',
+            '公司名稱': company, **fields}
+
+
 def save_csv(root, dataset, resource, row, *, columns=None, observed='2020-11-10T06:00:00Z'):
     raw = root / f'{dataset}.response'
     with raw.open('w', encoding='utf-8-sig', newline='') as handle:

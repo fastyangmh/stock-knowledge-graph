@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from local.bundle_audit import audit_bundle
-from local.tests.quarterly_fixtures import HEADERS, normalize_csv, research, save_csv
+from local.tests.quarterly_fixtures import HEADERS, normalize_csv, quarterly_row, research, save_csv
 
 
 class QuarterlyImportTests(unittest.TestCase):
@@ -42,6 +42,90 @@ class QuarterlyImportTests(unittest.TestCase):
 
     def research(self, **options):
         return research(self.root, self.output, '1234', **options)
+
+    def test_securities_subtotal_difference_does_not_confirm_the_reported_income(self):
+        row = quarterly_row('測試證券', {'收益': '150', '營業利益': '-10'})
+        receipt = save_csv(self.root, 91996, 't187ap06_L_bd.csv', row)
+        review = self.root/'review.json'
+        review.write_text(json.dumps(dict(
+            schema_version='quarterly-review-v1', dataset=91996, raw_sha256=receipt['sha256'],
+            reviewed_at='2020-11-10T07:00:00Z', rows=[dict(
+                stock_id='TW:1234', period_end='2020-09-30', statement_scope='consolidated',
+                reference_url='https://issuer.example/2020q3.pdf', source_field='收益',
+                raw_unit='TWD_thousands', reference_unit='TWD_thousands', reference_value='149',
+                report_basis='cumulative', locator='p.6 income subtotal',
+            )],
+        )))
+        normalize_csv(self.manifest, 91996, '1234', self.output, '--review', str(review))
+        facts = self.research().facts['facts']
+        income, = [f for f in facts if f['source_field'] == '收益']
+        self.assertEqual(income['issuer_review']['status'], 'value_mismatch')
+        self.assertEqual((income['value'], income['unit']), (150, 'source_reported'))
+        self.assertIsNone(income['currency'])
+        self.assertIsNone(income['report_basis'])
+        self.assertIsNone(income['statement_scope'])
+
+    def test_securities_income_rejects_wrong_market_resource_sector_and_drift(self):
+        row = quarterly_row('測試證券', {'收益': '100'})
+        expected = HEADERS['91996']
+        for filename, columns, error in (
+            ('t187ap06_O_bd.csv', expected, 'unapproved resource'),
+            ('t187ap06_L_bd.csv', HEADERS['91999'], 'missing quarterly fields'),
+            ('t187ap06_L_bd.csv', [c for c in expected if c != '營業外損益'], 'missing published fields'),
+            ('t187ap06_L_bd.csv', [*expected, '另一期別'], 'unknown quarterly fields'),
+        ):
+            with self.subTest(error=error):
+                save_csv(self.root, 91996, filename, row, columns=columns)
+                with self.assertRaisesRegex(ValueError, error):
+                    normalize_csv(self.manifest, 91996, '1234', self.output)
+                self.assertFalse(self.output.exists())
+
+    def test_mixed_industry_income_keeps_its_own_scope_and_missing_eps(self):
+        row = quarterly_row('測試異業', {
+            '收入': '350', '支出': '360', '本期淨利（淨損）': '-7', '基本每股盈餘（元）': 'N/A',
+        })
+        save_csv(self.root, 92001, 't187ap06_L_mim.csv', row)
+        data = normalize_csv(self.manifest, 92001, '1234', self.output)
+        self.assertEqual(data['sources'][0]['sector'], 'mixed_industry')
+        self.assertEqual(data['metadata']['missing_values'][0]['raw_value'], 'N/A')
+        facts = self.research().facts['facts']
+        self.assertEqual({f['metric']: f['value'] for f in facts},
+                         {'mixed_industry_income': 350, 'net_income': -7})
+        self.assertTrue(all(f['report_basis'] is None and f['unit'] == 'source_reported' for f in facts))
+
+    def test_holding_company_uses_net_interest_income_and_after_tax_profit(self):
+        row = quarterly_row('測試金控', {
+            '利息淨收益': '10', '利息以外淨收益': '20', '淨收益': '30',
+            '本期稅後淨利（淨損）': '-5', '基本每股盈餘（元）': '-0.1',
+        })
+        save_csv(self.root, 91999, 't187ap06_L_fh.csv', row)
+        data = normalize_csv(self.manifest, 91999, '1234', self.output)
+        self.assertEqual(data['sources'][0]['sector'], 'financial_holding')
+        facts = self.research().facts['facts']
+        self.assertEqual({f['metric']: f['value'] for f in facts},
+                         {'net_interest_income': 10, 'net_income': -5, 'basic_eps': -0.1})
+
+    def test_securities_income_keeps_sector_and_signed_values_in_audited_facts(self):
+        row = quarterly_row('測試證券', {
+            '收益': '100', '營業利益': '-15', '本期淨利（淨損）': '--', '基本每股盈餘（元）': '-0.5',
+        })
+        for dataset, market, resource in (
+            (91996, 'TWSE', 't187ap06_L_bd.csv'), (94852, 'TPEx', 't187ap06_O_bd.csv'),
+        ):
+            with self.subTest(dataset=dataset):
+                root = self.root / str(dataset)
+                root.mkdir()
+                save_csv(root, dataset, resource, row)
+                output = root / 'normalized.json'
+                data = normalize_csv(root/'manifest.json', dataset, '1234', output)
+                source, = data['sources']
+                self.assertEqual((source['market'], source['sector']), (market, 'securities_futures'))
+                missing, = data['metadata']['missing_values']
+                self.assertEqual(missing['source_field'], '本期淨利（淨損）')
+                facts = research(root, output, '1234').facts['facts']
+                self.assertEqual({f['metric']: f['value'] for f in facts},
+                                 {'securities_income': 100, 'operating_income': -15, 'basic_eps': -0.5})
+                self.assertEqual({f['source_id'] for f in facts}, {f'mops_{dataset}'})
 
     def test_raw_amounts_per_share_and_missing_survive_display_clipping(self):
         self.normalize()
