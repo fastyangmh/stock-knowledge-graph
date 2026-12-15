@@ -77,3 +77,26 @@ uv run --locked python -m local.portable_backup restore --bundle "$p/backup" --d
 [交易所含或不含鉅額交易的商品](https://eshop.twse.com.tw/zh/product/detail/c4c87ac184e44896a05fcab5a9d544ec)
 另有範圍與使用條件。[政府平臺上的建議](https://data.gov.tw/suggests/137032)未附可用的上市下載授權。
 本票未下載或啟用上市來源。
+
+## 兩日重播與單日缺列
+
+2026 年 12 月 14 日與 15 日兩份 11856 原件，各自依[單日收據與操作](#單日收據與操作)
+核對欄位、分類算式與總計。對照同源 OpenAPI 時按代號配對，再以欄位說明對應中文表頭，
+逐列核對三個身分欄及 17 個股數欄。只對本次原件計算代號交集，不推定缺列原因。
+
+| 代號範圍 | 兩日都有 | 僅 14 日 | 僅 15 日 |
+| --- | ---: | ---: | ---: |
+| 原檔所有代號 | 835 | 52 | 42 |
+| 四位數代號 | 717 | 49 | 41 |
+
+1. 在兩份各自的 `local.institutional_import` 輸入中，選相同兩檔及僅該日出現的四位數代號，
+   分別為 51 與 43 檔。每份獨立保留交易日、收據及原件。
+2. 共用新的 ledger 與研究目錄，採 `--analysis none --max-information-nodes 0`。
+   首版選 51 檔，記下 `known_at`。次版登錄 15 日輸入並查兩日聯集 92 檔。
+3. 重送 15 日輸入，以 `--known-at` 指定首版截止和原 51 檔。再重送一次查當前聯集。
+   逐版檢查 `local.bundle_audit`、未裁剪事實與 SQLite 的 `chip_metrics`。
+   每檔每天逐一核對 22 欄的整數值、單位、欄名、列號、取得時間與原件雜湊。
+4. 整組備份帶齊兩組 `--input`、`--raw`，還原後重新稽核並核對每份研究檔案。
+
+[實測結果](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md)確認
+首日獨有的 49 檔仍可查首日事實，未在次日補零。未證明來源曾正式撤回或修訂。
