@@ -19,8 +19,25 @@ INSURANCE = {
     '基本每股盈餘': ('basic_eps', 'per_share'),
 }
 
+SECURITIES_FUTURES = {
+    '收益': ('securities_income', 'amount'),
+    '營業利益': ('operating_income', 'amount'),
+    '本期淨利（淨損）': ('net_income', 'amount'),
+    '基本每股盈餘（元）': ('basic_eps', 'per_share'),
+}
+
+MIXED_INDUSTRY = {
+    '收入': ('mixed_industry_income', 'amount'),
+    '本期淨利（淨損）': ('net_income', 'amount'),
+    '基本每股盈餘（元）': ('basic_eps', 'per_share'),
+}
+
 # Official catalog ID -> (market, industry, statement, selected fields)
 SOURCES = {
+    92001: ('TWSE', 'mixed_industry', 'income', MIXED_INDUSTRY),
+    91999: ('TWSE', 'financial_holding', 'income', FINANCIAL),
+    91996: ('TWSE', 'securities_futures', 'income', SECURITIES_FUTURES),
+    94852: ('TPEx', 'securities_futures', 'income', SECURITIES_FUTURES),
     94853: ('TPEx', 'general', 'income', GENERAL),
     91995: ('TWSE', 'financial', 'income', FINANCIAL),
     92000: ('TWSE', 'insurance', 'income', INSURANCE),
@@ -29,6 +46,58 @@ SOURCES = {
 
 # Additional published columns are retained in the archived CSV.
 ADDITIONAL_FIELDS = {
+    'mixed_industry': (
+        '支出',
+        '繼續營業單位稅前淨利（淨損）',
+        '所得稅費用（利益）',
+        '繼續營業單位本期淨利（淨損）',
+        '停業單位損益',
+        '其他綜合損益',
+        '本期綜合損益總額',
+        '淨利（淨損）歸屬於母公司業主',
+        '淨利（淨損）歸屬於共同控制下前手權益',
+        '淨利（淨損）歸屬於非控制權益',
+        '綜合損益總額歸屬於母公司業主',
+        '綜合損益總額歸屬於共同控制下前手權益',
+        '綜合損益總額歸屬於非控制權益',
+    ),
+    'financial_holding': (
+        '利息以外淨收益',
+        '淨收益',
+        '呆帳費用、承諾及保證責任準備提存',
+        '保險其他營業成本',
+        '營業費用',
+        '繼續營業單位稅前損益',
+        '所得稅（費用）利益',
+        '繼續營業單位本期淨利（淨損）',
+        '停業單位損益',
+        '本期其他綜合損益（稅後淨額）',
+        '本期綜合損益總額',
+        '淨利（淨損）歸屬於母公司業主',
+        '淨利（淨損）歸屬於共同控制下前手權益',
+        '淨利（淨損）歸屬於非控制權益',
+        '綜合損益總額歸屬於母公司業主',
+        '綜合損益總額歸屬於共同控制下前手權益',
+        '綜合損益總額歸屬於非控制權益',
+    ),
+    'securities_futures': (
+        '支出及費用',
+        '營業外損益',
+        '稅前淨利（淨損）',
+        '所得稅費用（利益）',
+        '繼續營業單位本期淨利（淨損）',
+        '停業單位損益',
+        '合併前非屬共同控制股權損益',
+        '本期其他綜合損益（稅後淨額）',
+        '合併前非屬共同控制股權綜合損益淨額',
+        '本期綜合損益總額',
+        '淨利（損）歸屬於母公司業主',
+        '淨利（淨損）歸屬於共同控制下前手權益',
+        '淨利（損）歸屬於非控制權益',
+        '綜合損益總額歸屬於母公司業主',
+        '綜合損益總額歸屬於共同控制下前手權益',
+        '綜合損益總額歸屬於非控制權益',
+    ),
     'general': (
         '營業成本',
         '原始認列生物資產及農產品之利益（損失）',

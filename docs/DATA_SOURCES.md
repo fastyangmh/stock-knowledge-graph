@@ -53,6 +53,17 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 | [上市金融業 91995](https://data.gov.tw/dataset/91995) | [t187ap06_L_basi](https://mopsfin.twse.com.tw/opendata/t187ap06_L_basi.csv) |
 | [上市保險業 92000](https://data.gov.tw/dataset/92000) | [t187ap06_L_ins](https://mopsfin.twse.com.tw/opendata/t187ap06_L_ins.csv) |
 
+2026-12-15 另逐份核對以下四份資料集。提供機關均為金融監督管理委員會證券期貨局，
+採[政府資料開放授權條款第 1 版](https://data.gov.tw/license)。保留提供機關、目錄、
+資源與顯名，限私有離線重播。收集器及再發布維持停用。
+
+| 資料集 | 對應 CSV |
+| --- | --- |
+| [上市證券期貨業 91996](https://data.gov.tw/dataset/91996) | [t187ap06_L_bd](https://mopsfin.twse.com.tw/opendata/t187ap06_L_bd.csv) |
+| [上櫃證券期貨業 94852](https://data.gov.tw/dataset/94852) | [t187ap06_O_bd](https://mopsfin.twse.com.tw/opendata/t187ap06_O_bd.csv) |
+| [上市金控業 91999](https://data.gov.tw/dataset/91999) | [t187ap06_L_fh](https://mopsfin.twse.com.tw/opendata/t187ap06_L_fh.csv) |
+| [上市異業 92001](https://data.gov.tw/dataset/92001) | [t187ap06_L_mim](https://mopsfin.twse.com.tw/opendata/t187ap06_L_mim.csv) |
+
 ## 季度資產負債表
 
 2026-12-14 逐筆核對下列政府資料開放平臺目錄，提供機關為金融監督管理委員會證券期貨局。
