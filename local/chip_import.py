@@ -2,6 +2,7 @@
 import argparse
 import base64
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable
 import hashlib
 import re
@@ -33,6 +34,42 @@ class DailyReport:
         return self.prefix + str(self.catalog_id)
 
 
+@dataclass(frozen=True)
+class DailyRow:
+    index: int
+    raw: list[str]
+    day: date
+    symbol: str
+    name: str
+    values: dict
+
+
+def daily_rows(report, body, target=None):
+    """Validate the entire report, including securities outside the selection."""
+    catalog_id = report.catalog_id
+    reader = csv_records(body, catalog_id)
+    if next(reader, None) != report.columns:
+        raise ValueError(f'unsupported {catalog_id} CSV header')
+    seen = set()
+    for index, row in enumerate(reader, 2):
+        try:
+            day = report_date(row[0].strip()) if row else None
+        except ValueError as exc:
+            raise ValueError(f'{catalog_id} row {index}: invalid trading date') from exc
+        if target is None:
+            target = day
+        if len(row) != len(report.columns) or day != target:
+            raise ValueError(f'{catalog_id} row {index}: row width or trading date mismatch')
+        symbol, name = row[1].strip(), row[2].strip()
+        if not re.fullmatch(r'[0-9A-Za-z]{4,12}', symbol) or not name or symbol in seen:
+            raise ValueError(f'{catalog_id} row {index}: invalid or duplicate security')
+        seen.add(symbol)
+        values = report.row_values(row, index)
+        yield DailyRow(index, row, day, symbol, name, values)
+    if not seen:
+        raise ValueError(f'{catalog_id} empty report')
+
+
 def project(report, manifest, body, trade_date, selection):
     catalog_id = report.catalog_id
     source_id = report.source_id
@@ -41,39 +78,28 @@ def project(report, manifest, body, trade_date, selection):
     observed = timestamp(receipt['received_at']).isoformat()
     if target > timestamp(observed).astimezone(ZoneInfo('Asia/Taipei')).date():
         raise ValueError(f'{catalog_id} trading date follows receipt')
-    reader = csv_records(body, catalog_id)
-    if next(reader, None) != report.columns:
-        raise ValueError(f'unsupported {catalog_id} CSV header')
     origin = dict(source_id=source_id, source_url=source['dataset_url'],
                   attribution=source['attribution'], license_url=source['license_url'])
-    stocks, docs, metrics, seen = [], [], [], set()
-    for index, row in enumerate(reader, 2):
-        try:
-            day = report_date(row[0].strip()) if row else None
-        except ValueError as exc:
-            raise ValueError(f'{catalog_id} row {index}: invalid trading date') from exc
-        if len(row) != len(report.columns) or day != target:
-            raise ValueError(f'{catalog_id} row {index}: row width or trading date mismatch')
-        symbol, name = row[1].strip(), row[2].strip()
-        if not re.fullmatch(r'[0-9A-Za-z]{4,12}', symbol) or not name or symbol in seen:
-            raise ValueError(f'{catalog_id} row {index}: invalid or duplicate security')
-        seen.add(symbol)
-        values = report.row_values(row, index)
+    stocks, docs, metrics = [], [], []
+    count = 0
+    for item in daily_rows(report, body, target):
+        count += 1
+        symbol, name = item.symbol, item.name
         sid = 'TW:'+symbol
         if sid not in selection:
             continue
         stocks.append(dict(stock_id=sid, market='TW', ticker=symbol, name=name, provider=source['provider'],
-                           raw_sha256=receipt['sha256'], row_number=index, source_column='代號', **origin))
+                           raw_sha256=receipt['sha256'], row_number=item.index, source_column='代號', **origin))
         document_id = f'{source_id}:{symbol}:{trade_date}'
-        title, content = report.document(name, trade_date, row)
+        title, content = report.document(name, trade_date, item.raw)
         docs.append(dict(document_id=document_id, external_id=document_id, doc_type='chip_report',
                          title=title, content=content,
                          stock_ids=[sid], published_at=observed, available_at=observed,
                          availability_basis='observed_at_retrieval_not_original_publication', **origin))
-        for key, value in values.items():
+        for key, value in item.values.items():
             metrics.append(dict(stock_id=sid, source_id=source_id, metric=report.prefix+key,
                                 trade_date=trade_date, value=value, unit=report.units[key], available_at=observed,
-                                raw_sha256=receipt['sha256'], row_number=index, source_column=report.metrics[key]))
+                                raw_sha256=receipt['sha256'], row_number=item.index, source_column=report.metrics[key]))
     if {s['stock_id'] for s in stocks} != selection:
         raise ValueError(f'{catalog_id} incomplete coverage for selected stocks')
     provenance = dict(source_id=source_id, provider=source['provider'], url=source['dataset_url'],
@@ -82,7 +108,7 @@ def project(report, manifest, body, trade_date, selection):
     snapshot = dict(dataset_id=source_id, sha256=receipt['sha256'], bytes=receipt['bytes'],
                     retrieved_at=observed, resource_url=source['resource_url'])
     metadata = dict(adapter_version=report.version, acquisition_sha256=hashlib.sha256(manifest).hexdigest(),
-                    observed_at=observed, trade_date=trade_date, raw_row_count=len(seen), source_snapshots=[snapshot])
+                    observed_at=observed, trade_date=trade_date, raw_row_count=count, source_snapshots=[snapshot])
     return dict(acquisition_b64=base64.b64encode(manifest).decode('ascii'),
                 source_csv_b64=base64.b64encode(body).decode('ascii'), stocks=stocks, sources=[provenance],
                 documents=docs, financial_metrics=[], chip_metrics=metrics, metadata=metadata)

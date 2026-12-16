@@ -1,0 +1,226 @@
+"""Manually capture reviewed financial CSVs for private offline use."""
+import argparse
+import csv
+import hashlib
+import re
+import tempfile
+import time
+from datetime import datetime, timezone
+from http.client import HTTPException
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener
+from zoneinfo import ZoneInfo
+
+from . import chip_import, institutional_import, margin_import
+from .collect_official import NoRedirect, atomic_bytes
+from .dates import iso_date
+from .http_evidence import capture_response
+from .official_adapter import csv_rows, number, report_date
+from .offline_receipt import MAX_RESPONSE, response_name, verified_capture
+from .quarterly_import import statement_rows
+from .quarterly_observations import period_end
+from .quarterly_sources import SOURCES, registered_dataset
+from .research_history import canonical
+from .safety import guarded_private_path
+
+VALUATIONS = {
+    11764: ('日期 證券代號 證券名稱 收盤價 殖利率(%) 股利年度 本益比 股價淨值比 財報年/季'.split(),
+            ('收盤價', '殖利率(%)', '本益比', '股價淨值比')),
+    11373: ('資料日期 股票代號 名稱 本益比 每股股利 殖利率 股價淨值比'.split(),
+            ('本益比', '每股股利', '殖利率', '股價淨值比')),
+}
+CHIP = {r.catalog_id: r for r in (institutional_import.REPORT, margin_import.REPORT)}
+SECTORS = dict(general='ci', insurance='ins', financial='basi', securities_futures='bd',
+               financial_holding='fh', mixed_industry='mim')
+
+
+def statement_url(spec):
+    form = {'income': '06', 'balance': '07'}[spec.statement]
+    market = {'TWSE': 'L', 'TPEx': 'O'}[spec.market]
+    return f'https://mopsfin.twse.com.tw/opendata/t187ap{form}_{market}_{SECTORS[spec.sector]}.csv'
+
+
+RESOURCES = {
+    **{n: (f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
+    11856: (CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
+            '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
+    11387: (CHIP[11387].source_id, 'https://www.tpex.org.tw/web/stock/margin_trading/'
+            'margin_balance/margin_bal_result.php?l=zh-tw&o=data'),
+    11373: ('tpex_valuation_11373',
+            'https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=data'),
+    11764: ('twse_valuation_11764', 'https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?response=open_data'),
+}
+
+
+def reviewed_source(dataset):
+    sid, url = RESOURCES[dataset]
+    source = registered_dataset(sid)
+    if (source['resource_url'] != url or source['dataset_url'] != f'https://data.gov.tw/dataset/{dataset}'
+            or source.get('manual_capture_reviewed_at') != '2026-12-16'
+            or source.get('enabled') is not False or source.get('redistribution_reviewed') is not False
+            or source.get('license_reviewed') is not True or source.get('format') != 'csv'
+            or source.get('usage') != 'offline_saved_receipt_only'
+            or source.get('license_url') != 'https://data.gov.tw/license'
+            or not source.get('provider') or not source.get('attribution')):
+        raise ValueError('source review required')
+    return source
+
+
+class RejectedCapture(ValueError):
+    """A diagnostic safe for the run report, without server-supplied text."""
+
+
+def validate_listed_dates(row, day):
+    year = row['股利年度']
+    if year not in ('', '-', '--', 'N/A'):
+        if not re.fullmatch(r'[0-9]{3,4}', year) or report_date(year + '0101') > day:
+            raise ValueError('invalid dividend year')
+    period = row['財報年/季']
+    if period not in ('', '-', '--', 'N/A'):
+        year, _, quarter = period.partition('Q')
+        if not re.fullmatch(r'[0-9]{3,4}', year):
+            raise ValueError('invalid reporting year')
+        start = report_date(year + '0101')
+        if period_end(str(start.year - 1911).zfill(3), quarter) > day:
+            raise ValueError('future reporting period')
+
+
+def valuation_summary(dataset, rows):
+    columns, numeric = VALUATIONS[dataset]
+    if list(rows[0]) != columns:
+        raise ValueError('unexpected valuation fields')
+    seen = set()
+    days = set()
+    for row in rows:
+        day = report_date(row[columns[0]])
+        days.add(day)
+        code = row[columns[1]]
+        if not re.fullmatch(r'[0-9A-Za-z]{4,12}', code) or not row[columns[2]] or code in seen:
+            raise ValueError('invalid security')
+        seen.add(code)
+        if dataset == 11764:
+            validate_listed_dates(row, day)
+        for field in numeric:
+            number(row[field])
+    if len(days) != 1:
+        raise RejectedCapture('mixed_trade_dates')
+    day, = days
+    return dict(rows=len(rows), trade_date=day.isoformat())
+
+
+def statement_summary(dataset, rows, received):
+    spec = SOURCES[dataset]
+    seen = set()
+    for _, row, reported, period in statement_rows(rows, dataset, spec, received):
+        code = row['公司代號']
+        if not re.fullmatch(r'[0-9]{4}', code) or not row['公司名稱'] or code in seen:
+            raise ValueError('duplicate or unnamed company')
+        seen.add(code)
+        for field in spec.fields:
+            number(row[field])
+    if not seen:
+        raise ValueError('no statements')
+    return dict(rows=len(seen), report_date=reported.isoformat(), period_end=period.isoformat())
+
+
+def chip_summary(report, body):
+    count = 0
+    for item in chip_import.daily_rows(report, body):
+        count += 1
+    return dict(rows=count, trade_date=item.day.isoformat())
+
+
+def validate_csv(dataset, body, received, expected):
+    if dataset in CHIP:
+        summary = chip_summary(CHIP[dataset], body)
+    else:
+        rows = csv_rows(body, strict=True)
+        if dataset in SOURCES:
+            return statement_summary(dataset, rows, received)
+        summary = valuation_summary(dataset, rows)
+    day = iso_date(summary['trade_date'])
+    if day > received.astimezone(ZoneInfo('Asia/Taipei')).date() or (expected and day != expected):
+        raise RejectedCapture('unexpected_trade_date')
+    return summary
+
+
+def capture(dataset, source, folder, expected):
+    url = source['resource_url']
+    request = Request(url, headers={'User-Agent': 'StockKnowledgeGraph/0.2 (private research)',
+                                    'Accept': 'text/csv, application/csv'})
+    started = datetime.now(timezone.utc)
+    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+        body = capture_response(response, url, MAX_RESPONSE)
+    received = datetime.now(timezone.utc)
+    manifest = canonical([dict(id=dataset, catalog=source['dataset_url'], url=body.metadata['response_url'],
+                               started_at=started.isoformat(), received_at=received.isoformat(),
+                               status=str(body.metadata['http_status']), mime=body.metadata['content_type'],
+                               exit=0, error='', bytes=len(body), sha256=hashlib.sha256(body).hexdigest())])
+    try:
+        verified_capture(source['dataset_id'], dataset, manifest, body)
+    except ValueError as exc:
+        raise RejectedCapture('invalid_receipt') from exc
+    try:
+        summary = validate_csv(dataset, body, received, expected)
+    except RejectedCapture:
+        raise
+    except (ValueError, csv.Error) as exc:
+        raise RejectedCapture('invalid_csv') from exc
+    atomic_bytes(folder/response_name(dataset), body)
+    atomic_bytes(folder/'manifest.json', manifest)
+    return dict(id=dataset, status='saved', **summary,
+                attribution=source['attribution'], license_url=source['license_url'])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path('local/private/financial-captures'))
+    parser.add_argument('--datasets', nargs='+', required=True, type=int, choices=RESOURCES)
+    parser.add_argument('--trade-date', type=iso_date, help='require this date on daily reports')
+    args = parser.parse_args(argv)
+    if len(set(args.datasets)) != len(args.datasets):
+        parser.error('duplicate datasets')
+    try:
+        root = guarded_private_path(args.root)
+        sources = {n: reviewed_source(n) for n in args.datasets}
+    except (KeyError, ValueError):
+        parser.error('invalid private destination or unreviewed source')
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    run = Path(tempfile.mkdtemp(dir=root, prefix='capture-'))
+    results = download(sources, run, args.trade_date)
+    atomic_bytes(run/'report.json', canonical(results))
+    print(run/'report.json')
+    return 0 if all(r['status'] == 'saved' for r in results) else 2
+
+
+def download(sources, run, expected):
+    results = []
+    blocked = set()
+    for dataset, source in sources.items():
+        host = urlsplit(source['resource_url']).hostname
+        if host in blocked:
+            results.append(dict(id=dataset, status='skipped', reason='host_blocked'))
+            continue
+        if results:
+            time.sleep(1)
+        try:
+            result = capture(dataset, source, run/str(dataset), expected)
+            if 'trade_date' in result:
+                expected = iso_date(result['trade_date'])
+        except HTTPError as exc:
+            if exc.code in (403, 429):
+                blocked.add(host)
+            result = dict(id=dataset, status='failed', http_status=exc.code)
+            exc.close()
+        except RejectedCapture as exc:
+            result = dict(id=dataset, status='failed', reason=str(exc))
+        except (OSError, HTTPException, ValueError) as exc:
+            result = dict(id=dataset, status='failed', reason=getattr(exc, 'error_category', type(exc).__name__))
+        results.append(result)
+    return results
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

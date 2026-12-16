@@ -69,6 +69,10 @@
 
 [M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。
 
+[M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
+已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
+[操作與備份架構](FINANCIAL_CRAWLER.md)
+
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
 **完成條件：** 保存實際回應bytes、擷取時間、來源URL、SHA256、內容型態、欄位／列數、出表／交易日期及指定股票覆蓋。使用真實快照完成下載→正規化→SQLite→私有研究→audit，不改公開data/。403／HTML／缺欄位／日期混雜／部分來源失敗必須停止且有報告，不用fixture或昨日資料冒稱成功；一次成功不等於每日更新穩定。

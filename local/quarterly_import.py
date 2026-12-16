@@ -55,9 +55,8 @@ def load_source(manifest, dataset):
     return records, source, spec, timestamp(entry['received_at']), checksum
 
 
-def normalize(manifest, dataset, symbols):
-    selected = validate_symbols(symbols)
-    rows, source, spec, received, checksum = load_source(manifest, dataset)
+def statement_rows(rows, dataset, spec, received):
+    """Validate the published schema and reporting period across the entire file."""
     required = {'出表日期', '年度', '季別', '公司代號', '公司名稱', *spec.fields}
     absent = required.difference(rows[0])
     if absent:
@@ -68,8 +67,6 @@ def normalize(manifest, dataset, symbols):
         raise ValueError(f'{dataset}: unknown quarterly fields: ' + ', '.join(sorted(unknown)))
     if not required.issubset(rows[0]):
         raise ValueError(f'{dataset}: missing published fields, quarterly schema review required')
-    sid = source['source_id']
-    stocks, documents, metrics, missing = {}, [], [], []
     periods, reports = set(), set()
     received_day = received.astimezone(ZoneInfo('Asia/Taipei')).date()
     for index, row in enumerate(rows, 1):
@@ -84,6 +81,18 @@ def normalize(manifest, dataset, symbols):
         if not period <= reported <= received_day:
             raise ValueError(f'{dataset}: inconsistent period, report or retrieval date at record {index}')
         periods.add(period)
+        yield index, row, reported, period
+    if len(periods) > 1 or len(reports) > 1:
+        raise ValueError(f'{dataset}: mixed quarterly periods or report dates')
+
+
+def normalize(manifest, dataset, symbols):
+    selected = validate_symbols(symbols)
+    rows, source, spec, received, checksum = load_source(manifest, dataset)
+    sid = source['source_id']
+    stocks, documents, metrics, missing = {}, [], [], []
+    for index, row, reported, period in statement_rows(rows, dataset, spec, received):
+        code = row['公司代號']
         stock_id = f'TW:{code}'
         if stock_id not in selected:
             continue
@@ -114,8 +123,6 @@ def normalize(manifest, dataset, symbols):
                                 source_report_date=reported.isoformat(), source_year=row['年度'],
                                 source_quarter=row['季別'], period_end_basis='calendar_quarter_end',
                                 period_type='quarter', value=value, **spec.unreviewed_fields(received)))
-    if len(periods) > 1 or len(reports) > 1:
-        raise ValueError(f'{dataset}: mixed quarterly periods or report dates')
     if stocks.keys() != selected:
         raise ValueError(f'{dataset}: no observation for ' + ', '.join(sorted(selected - stocks.keys())))
     return dict(stocks=list(stocks.values()), sources=[source], documents=documents,

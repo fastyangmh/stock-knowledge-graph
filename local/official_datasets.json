@@ -89,7 +89,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94853"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94853",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_91995",
@@ -105,7 +106,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91995"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91995",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_92000",
@@ -121,7 +123,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 92000"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 92000",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_91998",
@@ -137,7 +140,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91998"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91998",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_91967",
@@ -153,7 +157,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91967"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91967",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94829",
@@ -169,7 +174,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94829"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94829",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94833",
@@ -185,7 +191,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94833"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94833",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94831",
@@ -201,7 +208,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94831"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94831",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "tpex_institutional_11856",
@@ -217,7 +225,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "證券櫃檯買賣中心，上櫃股票三大法人買賣明細，政府資料開放授權條款第 1 版。"
+    "attribution": "證券櫃檯買賣中心，上櫃股票三大法人買賣明細，政府資料開放授權條款第 1 版。",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "tpex_margin_11387",
@@ -233,7 +242,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "證券櫃檯買賣中心，2026 年上櫃股票融資融券餘額，政府資料開放授權條款第 1 版。"
+    "attribution": "證券櫃檯買賣中心，2026 年上櫃股票融資融券餘額，政府資料開放授權條款第 1 版。",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "twse-mops-18415",
@@ -347,7 +357,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91996"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91996",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94852",
@@ -363,7 +374,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94852"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94852",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_91999",
@@ -379,7 +391,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91999"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91999",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_92001",
@@ -395,7 +408,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 92001"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 92001",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94830",
@@ -411,7 +425,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94830"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94830",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_91966",
@@ -427,7 +442,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91966"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 91966",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94832",
@@ -443,7 +459,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94832"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94832",
+    "manual_capture_reviewed_at": "2026-12-16"
   },
   {
     "dataset_id": "mops_94834",
@@ -459,6 +476,41 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-15",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94834"
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 94834",
+    "manual_capture_reviewed_at": "2026-12-16"
+  },
+  {
+    "dataset_id": "twse_valuation_11764",
+    "title": "上市個股日本益比、殖利率及股價淨值比",
+    "kind": "daily_valuation",
+    "enabled": false,
+    "format": "csv",
+    "provider": "金融監督管理委員會證券期貨局",
+    "dataset_url": "https://data.gov.tw/dataset/11764",
+    "resource_url": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?response=open_data",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-16",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 11764，政府資料開放授權條款第1版",
+    "manual_capture_reviewed_at": "2026-12-16"
+  },
+  {
+    "dataset_id": "tpex_valuation_11373",
+    "title": "上櫃股票本益比、殖利率及股價淨值比",
+    "kind": "daily_valuation",
+    "enabled": false,
+    "format": "csv",
+    "provider": "金融監督管理委員會證券期貨局",
+    "dataset_url": "https://data.gov.tw/dataset/11373",
+    "resource_url": "https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=data",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-16",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 11373，政府資料開放授權條款第1版",
+    "manual_capture_reviewed_at": "2026-12-16"
   }
 ]
