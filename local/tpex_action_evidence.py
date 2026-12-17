@@ -10,6 +10,7 @@ from .dates import timestamp
 from .official_adapter import report_date
 from .research import guarded
 
+MAX_CSV_BYTES = 2 * MIB
 CATALOG = 'https://data.gov.tw/dataset/11633'
 RESOURCE = 'https://www.tpex.org.tw/web/stock/exright/dailyquo/exDailyQ_result.php?l=zh-tw&o=data'
 MARKERS = {'權', '息', '權息', '除權', '除息', '除權息'}
@@ -41,10 +42,23 @@ def read_capture(manifest, cutoff, selection):
     if (entry.get('catalog') != CATALOG or entry.get('url') != RESOURCE or entry.get('status') != '200'
             or type(entry.get('exit')) is not int or entry['exit'] != 0 or timestamp(entry['started_at']) > observed):
         raise ValueError('invalid 11633 acquisition receipt')
-    body = bounded_bytes(guarded(path.parent/'11633.response'), 2 * MIB)
+    body = bounded_bytes(guarded(path.parent/'11633.response'), MAX_CSV_BYTES)
     digest = hashlib.sha256(body).hexdigest()
     if entry.get('sha256') != digest or type(entry.get('bytes')) is not int or entry['bytes'] != len(body):
         raise ValueError('11633 checksum or byte count mismatch')
+    return _parse_actions(body, digest, entry['received_at'], selection)
+
+
+def capture_summary(body, receipt):
+    source, _ = _parse_actions(body, receipt['sha256'], receipt['received_at'], set())
+    events, placeholders = source['identified_event_rows'], source['date_only_rows']
+    if not events and not placeholders:
+        raise ValueError('no 11633 rows')
+    return dict(rows=events + placeholders, row_dates=source['row_dates'],
+                identified_event_rows=events, date_only_rows=placeholders)
+
+
+def _parse_actions(body, digest, received_at, selection):
     rows = csv.reader(io.StringIO(body.decode('utf-8-sig'), newline=''), strict=True)
     if next(rows, None) != list(COLUMNS):
         raise ValueError('unsupported 11633 CSV schema')
@@ -67,10 +81,10 @@ def read_capture(manifest, cutoff, selection):
             continue
         actions.append({'type': 'ex_rights_dividend', 'market': 'TPEX', 'stock_id': 'TW:'+symbol,
                         'effective_date': day, 'marker': marker, 'row_number': number,
-                        'raw_sha256': digest, 'observed_at': entry['received_at']})
+                        'raw_sha256': digest, 'observed_at': received_at})
     source = {'dataset_url': CATALOG, 'resource_url': RESOURCE, 'license': 'OGDL-1.0',
               'attribution': '金融監督管理委員會證券期貨局／櫃買中心 上櫃股票除權除息計算結果表',
-              'market': 'TPEX', 'raw_sha256': digest, 'observed_at': entry['received_at'],
+              'market': 'TPEX', 'raw_sha256': digest, 'observed_at': received_at,
               'row_dates': sorted(effective_dates), 'identified_event_rows': identified,
               'date_only_rows': placeholders, 'coverage': 'positive_rows_only'}
     return source, actions

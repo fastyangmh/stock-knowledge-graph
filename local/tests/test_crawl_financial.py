@@ -11,9 +11,13 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from local.crawl_financial import main
+from local.tpex_action_evidence import COLUMNS as ACTION_COLUMNS
 from local.offline_receipt import read_receipt, verified_capture
 from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
 from local.tests.test_industry_import import ROW as INDUSTRY_ROW, industry_csv
+
+ACTION_HEADER = ','.join(ACTION_COLUMNS) + '\n'
+ACTION_ROW = '1090103,1000,測試,10,9,0,1,1,息' + ',' * 12 + '\n'
 
 LISTED = '日期,證券代號,證券名稱,收盤價,殖利率(%),股利年度,本益比,股價淨值比,財報年/季\n'
 ROW = '20200102,1000,測試,10,2,108,4,1,108Q3\n'
@@ -76,6 +80,44 @@ class CrawlTests(unittest.TestCase):
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
+
+    def test_exright_receipt_replays_both_event_and_date_only_rows_outside_trade_date(self):
+        from datetime import datetime, timezone
+        from local.tpex_action_evidence import read_capture
+        text = ACTION_HEADER + ACTION_ROW + '20990105' + ',' * 20 + '\n'
+        self.reply_batch({'exDailyQ': self.responder(text), 'BWIBBU': self.responder(LISTED + ROW)})
+        self.assertEqual(self.crawl('11633', '11764', '--trade-date', '2020-01-02'), 0)
+        manifest, = self.root.glob('*/11633/manifest.json')
+        action, price = json.loads((manifest.parents[1]/'report.json').read_bytes())
+        self.assertNotIn('trade_date', action)
+        self.assertEqual(price['trade_date'], '2020-01-02')
+        source, events = read_capture(manifest, datetime.now(timezone.utc), {'TW:1000'})
+        self.assertEqual(action['rows'], 2)
+        self.assertEqual(action['row_dates'], ['2020-01-03', '2099-01-05'])
+        self.assertEqual(action['identified_event_rows'], 1)
+        self.assertEqual(action['date_only_rows'], 1)
+        self.assertEqual(source['row_dates'], action['row_dates'])
+        self.assertEqual([(e['row_number'], e['marker']) for e in events], [(2, '息')])
+        self.assertEqual(read_capture(manifest, datetime(2019, 1, 1, tzinfo=timezone.utc), {'TW:1000'}), (None, []))
+
+    def test_exright_capture_rejects_empty_unreadable_or_oversized_rows_before_saving(self):
+        oversized = ACTION_ROW.replace('測試', 'x' * 1024) * 2048
+        for rows in ('', ACTION_ROW.replace('息', '?'), ACTION_ROW.replace('1090103', '1090132'),
+                     ACTION_ROW.replace('1000', ''), ACTION_ROW.rstrip() + ',', oversized):
+            with self.subTest(size=len(rows)):
+                self.reply(ACTION_HEADER + rows)
+                self.assertEqual(self.crawl('11633'), 2)
+        self.assertFalse(list(self.root.rglob('11633.response')))
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_exright_capture_keeps_placeholder_without_claiming_events(self):
+        self.reply(ACTION_HEADER + '1090103' + ',' * 20 + '\n')
+        self.assertEqual(self.crawl('11633'), 0)
+        path, = self.root.glob('*/report.json')
+        action, = json.loads(path.read_bytes())
+        self.assertEqual(action['identified_event_rows'], 0)
+        self.assertEqual(action['date_only_rows'], 1)
+        self.assertNotIn('trade_date', action)
 
     def read_news_capture(self, dataset, text, count):
         from local.news_import import main as import_news

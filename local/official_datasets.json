@@ -61,6 +61,7 @@
   },
   {
     "dataset_id": "tpex_exright_11633",
+    "manual_capture_reviewed_at": "2026-12-17",
     "title": "上櫃股票除權除息計算結果表",
     "kind": "corporate_action",
     "enabled": false,
@@ -73,7 +74,7 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-11-19",
     "usage": "offline_saved_receipt_only",
-    "attribution": "上櫃股票除權除息計算結果表，政府資料開放授權條款第 1 版。來源及條款見 dataset_url 與 license_url。"
+    "attribution": "金融監督管理委員會證券期貨局／櫃買中心 上櫃股票除權除息計算結果表，政府資料開放授權條款第 1 版。來源及條款見 dataset_url 與 license_url。"
   },
   {
     "dataset_id": "mops_94853",
