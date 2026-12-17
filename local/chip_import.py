@@ -44,11 +44,10 @@ class DailyRow:
     values: dict
 
 
-def daily_rows(report, body, target=None):
-    """Validate the entire report, including securities outside the selection."""
-    catalog_id = report.catalog_id
+def security_rows(catalog_id, columns, body, target=None):
+    """Validate the shared date and security columns of daily TPEx reports."""
     reader = csv_records(body, catalog_id)
-    if next(reader, None) != report.columns:
+    if next(reader, None) != columns:
         raise ValueError(f'unsupported {catalog_id} CSV header')
     seen = set()
     for index, row in enumerate(reader, 2):
@@ -58,16 +57,22 @@ def daily_rows(report, body, target=None):
             raise ValueError(f'{catalog_id} row {index}: invalid trading date') from exc
         if target is None:
             target = day
-        if len(row) != len(report.columns) or day != target:
+        if len(row) != len(columns) or day != target:
             raise ValueError(f'{catalog_id} row {index}: row width or trading date mismatch')
         symbol, name = row[1].strip(), row[2].strip()
         if not re.fullmatch(r'[0-9A-Za-z]{4,12}', symbol) or not name or symbol in seen:
             raise ValueError(f'{catalog_id} row {index}: invalid or duplicate security')
         seen.add(symbol)
-        values = report.row_values(row, index)
-        yield DailyRow(index, row, day, symbol, name, values)
+        yield index, row, day, symbol, name
     if not seen:
         raise ValueError(f'{catalog_id} empty report')
+
+
+def daily_rows(report, body, target=None):
+    """Validate the entire report, including securities outside the selection."""
+    for index, row, day, symbol, name in security_rows(report.catalog_id, report.columns, body, target):
+        values = report.row_values(row, index)
+        yield DailyRow(index, row, day, symbol, name, values)
 
 
 def project(report, manifest, body, trade_date, selection):
