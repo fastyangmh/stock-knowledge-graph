@@ -63,6 +63,24 @@ class ParserTests(unittest.TestCase):
         self.assertIsNone(record["close"])
         self.assertEqual(record["missing_price_fields"], ["open", "high", "low", "close"])
 
+    def test_tpex_four_dashes_preserve_missing_prices_and_explicit_zeros(self):
+        row = ["1090102", "1000", "虛構甲", "----", "----", "----", "----", "0", "0", "0"]
+        record = normalize(fixture("tpex", [row]), "tpex", ["1000"], DAY, WHEN)["records"][0]
+        self.assertEqual(record["missing_price_fields"], ["open", "high", "low", "close"])
+        self.assertEqual([record[key] for key in record["missing_price_fields"]], [None] * 4)
+        self.assertEqual((record["volume_shares"], record["turnover_raw"], record["trades"]), (0, "0", 0))
+
+    def test_four_dashes_only_accepted_for_observed_tpex_row_shape(self):
+        row = ["1090102", "1000", "虛構甲", "----", "----", "----", "----", "0", "0", "0"]
+        with self.assertRaises(ValueError):
+            normalize(fixture("twse", [row]), "twse", ["1000"], DAY, WHEN)
+        for index, value in [(3, "10"), (4, "--"), (5, "---"), (6, "-----"),
+                             (7, "1"), (8, "1"), (9, "1"), (7, "----"), (8, ""), (9, "-")]:
+            invalid = row.copy()
+            invalid[index] = value
+            with self.subTest(index=index, value=value), self.assertRaises(ValueError):
+                normalize(fixture("tpex", [invalid]), "tpex", ["1000"], DAY, WHEN)
+
     def test_missing_counts_are_not_zero(self):
         for val in ("", "--", "-", "N/A"):
             with self.subTest(val=val), self.assertRaises(ValueError):

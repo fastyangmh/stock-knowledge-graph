@@ -67,7 +67,7 @@
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
 
-[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。
+[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。另驗[上櫃四價缺值](MARKET_PRICES.md#上櫃四價缺值)四日原件、混合選股、研究與還原。
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
