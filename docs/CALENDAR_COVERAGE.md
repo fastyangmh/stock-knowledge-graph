@@ -129,3 +129,33 @@ uv run --locked python -m local.calendar_coverage \
 `late_first_bundle` 表示該日行情首次出現在所提供且已稽核的研究版本時已過應到時點；依據是 `observation.captured_at` 與 `timing_evidence_ids`。行情來源的 `observed_at` 與供應端實際晚發是不同判斷。原始本地登錄時間未知時，`recorded_at` 保持 null。
 
 若同日同來源已有其他股票的行情，批次擷取失敗或缺檔紀錄仍會列在 acquisition。缺列股票沒有個股證據時，缺口保留 unresolved，並附上該日已保存行情的引用。
+
+## 手動取得兩市開市佐證
+
+```bash
+uv run --locked python -m local.crawl_financial --datasets 11672 11370
+```
+
+[上市市場成交資訊 11672](https://data.gov.tw/dataset/11672) 每日一列，
+[上櫃股票行情 11370](https://data.gov.tw/dataset/11370) 每個代號一列。
+兩份 CSV 都限私有手動查核。保留署名、批次報告、各自的收據與原始位元組。
+這些成交欄位不會寫入行情庫。個股研究仍用 11549、11371。
+
+1. 核對終端列出的 `report.json`。只使用 `status` 為 `saved` 的資料。
+   上市檔以最晚日期為 `trade_date`，即使原件中有較早日期，`--trade-date` 也只核對最晚日期。
+   上櫃檔限單一交易日。兩者同批必須符合相同交易日，若發布進度不同可分批取件。
+2. 在 `activity` 找到要核對的日期。`positive_rows` 是成交股數、金額、筆數三欄在同一列都大於零的列數，
+   `first_record` 是第一筆的 CSV 邏輯列號，表頭為第 1 列。無正例為 0 和 null。
+   缺日期、只有零值或取得失敗，都無法單獨證實休市。上櫃原件含多類證券，第一筆不一定是普通股。
+3. 開啟對應的 `11672/11672.response` 或 `11370/11370.response`，查核原列、市場、商品與適用日。
+   依[日曆輸入](#日曆輸入)在私有批次目錄另建索引，`path` 使用上述相對路徑。
+   從對應的 `manifest.json` 取 `url`、`received_at` 及 `sha256` 作為 `source_url`、`retrieved_at` 及雜湊。
+   `saved_at` 填實際保存判讀的時間，`date_semantics` 記下核對欄位和行號，
+   只在 `days` 標出已確認的日期。爬蟲不建立日曆索引。將索引交給上方逐日報告或[手動更新](MANUAL_UPDATE.md)。
+
+2026-12-17 在 WSL2 取得上市 13 列、上櫃 13,771 列，兩份最晚日期都是 12 月 17 日。
+比對同日下午原件，上市當日成交三欄、上櫃兩個代號的均價與成交三欄不同。
+核對上市當日及上櫃所選股票的成交後，保留兩次觀察，未認定正式修訂。
+隔日在獨立索引僅標示 17 日，兩市各八版研究，上市七股、上櫃十股。
+保存判讀前兩日均未知，採第一份或兩份判讀時 17 日開市，16 日仍未知。
+手動更新各市僅跑到 `--through calendar`，同一工作重送判讀相同。未驗其他期間。

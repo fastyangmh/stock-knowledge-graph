@@ -178,3 +178,11 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 僅 `local.crawl_financial` 可按編號手動取得這些原件，需同時符合固定網址及
 `manual_capture_reviewed_at` 審核紀錄。前述離線限制繼續適用於匯入與研究。
 `local.collect_official` 的啟用清單未變。禁止將私有回應、收據或研究資料提交到版本庫。
+
+## 開市日成交佐證
+
+2026-12-17 核對[上市每日市場成交資訊 11672](https://data.gov.tw/dataset/11672)及
+[上櫃股票行情 11370](https://data.gov.tw/dataset/11370)的 CSV 連結、成交欄位與授權。
+兩份均由金融監督管理委員會證券期貨局提供，依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)保留署名。
+限[手動擷取與私有日曆查核](CALENDAR_COVERAGE.md#手動取得兩市開市佐證)，一般下載器及公開發布維持停用。
+上櫃日曆佐證不代替 11371 的個股研究行情。

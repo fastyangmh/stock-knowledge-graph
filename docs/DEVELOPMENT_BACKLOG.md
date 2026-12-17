@@ -71,7 +71,7 @@
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單及上櫃除權息 11633 後，手動爬蟲共支援 33 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
+另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息及兩市開市佐證後，手動爬蟲共支援 35 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -148,6 +148,7 @@
 ### P2-02｜交易日完整性
 
 [交易日曆 06](../.scratch/m2-trading-calendar/issues/06-real-acceptance.md) 已整合兩市場的真實日曆、來源原件、已稽核行情與首次事件，核回早晚截止及各股分母。
+[兩市成交證據](CALENDAR_COVERAGE.md#手動取得兩市開市佐證)另驗手動擷取、同日兩批差異與判讀重播。
 
 [交易日曆 05](../.scratch/m2-trading-calendar/issues/05-tpex-evidence.md) 已核對上櫃交易規章、年度安排、封存公報與政府目錄成交日。
 
