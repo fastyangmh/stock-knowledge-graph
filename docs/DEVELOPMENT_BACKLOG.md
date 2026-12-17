@@ -93,7 +93,7 @@
 
 ### P1-03｜季度財報
 [M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。[M3-03 現金流人工核對](../.scratch/m3-evidence-sources/issues/03-cashflow.md) 支援一家兩期。[M3-08 現金流原件及獨立佐證](../.scratch/m3-evidence-sources/issues/08-cashflow-sources.md)及未列組合仍待驗。
-[M3-19 損益表產業擴充](../.scratch/m3-evidence-sources/issues/19-income-sectors.md) 新增兩市證券期貨業、上市金控業與異業。27 家共 91 筆事實核回原檔，發行人抽檢 14 欄中 12 欄相符。[M3-20](../.scratch/m3-evidence-sources/issues/20-income-evidence.md) 追蹤兩筆收益差異與四份上櫃空表。
+[M3-19 損益表產業擴充](../.scratch/m3-evidence-sources/issues/19-income-sectors.md) 新增兩市證券期貨業、上市金控業與異業。27 家共 91 筆事實核回原檔，發行人抽檢 14 欄中 12 欄相符。[M3-20](../.scratch/m3-evidence-sources/issues/20-income-evidence.md) 已[核對收益與支出小計並重播三批原件](QUARTERLY_STATEMENTS.md#證券期貨業的收益差異與審閱截止)。兩筆收益差異仍待正式說明，四份上櫃空表仍待有效原件。
 [M3-21 資產負債表產業擴充](../.scratch/m3-evidence-sources/issues/21-balance-sectors.md) 同四組 27 家，核回 161 筆事實與一個缺值，發行人抽檢 19 欄相符。[M3-22](../.scratch/m3-evidence-sources/issues/22-balance-evidence.md) 追蹤四份上櫃空表及未佐證欄位。
 12 月 17 日完成[四組跨日重播](QUARTERLY_STATEMENTS.md#跨日重播資產負債表)，三個截止的相符審閱為 19、10、0 筆，12 版還原通過。四份空表仍缺公司及期別，一組每股淨值同值但合併範圍待證。
 [M3-09 三表與月營收共庫](../.scratch/m3-evidence-sources/issues/09-financial-ledger.md) 已驗兩市私有樣本的分批登錄、重播與還原。
