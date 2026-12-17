@@ -310,7 +310,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，上市公司每日重大訊息，政府資料開放授權條款第 1 版。"
+    "attribution": "金融監督管理委員會證券期貨局，上市公司每日重大訊息，政府資料開放授權條款第 1 版。",
+    "manual_capture_reviewed_at": "2026-12-17"
   },
   {
     "dataset_id": "tpex-mops-18418",
@@ -326,7 +327,8 @@
     "redistribution_reviewed": false,
     "reviewed_at": "2026-12-14",
     "usage": "offline_saved_receipt_only",
-    "attribution": "金融監督管理委員會證券期貨局，上櫃公司每日重大訊息，政府資料開放授權條款第 1 版。"
+    "attribution": "金融監督管理委員會證券期貨局，上櫃公司每日重大訊息，政府資料開放授權條款第 1 版。",
+    "manual_capture_reviewed_at": "2026-12-17"
   },
   {
     "dataset_id": "twse-industry-20756",
