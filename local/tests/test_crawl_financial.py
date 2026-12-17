@@ -17,6 +17,10 @@ LISTED = '日期,證券代號,證券名稱,收盤價,殖利率(%),股利年度,�
 ROW = '20200102,1000,測試,10,2,108,4,1,108Q3\n'
 
 
+DEALER = ('資料日期,排行,代號,名稱,自行買賣買進金額,自行買賣賣出金額,自行買賣買賣超,'
+          '避險買進金額,避險賣出金額,避險買賣超,買賣超\n')
+DEALER_ROW = '1090102,1,01234A,測試,1,3,-2,8,2,6,4\n'
+
 MARGIN = ('股票代號,股票名稱,融資買進,融資賣出,融資現金償還,融資前日餘額,融資今日餘額,融資限額,'
           '融券買進,融券賣出,融券現券償還,融券前日餘額,融券今日餘額,融券限額,資券互抵,註記\n')
 MARGIN_ROW = '1000,測試,10,3,2,20,25,80,1,5,2,10,12,80,,\n'
@@ -32,7 +36,7 @@ class CrawlTests(unittest.TestCase):
         self.http = opener.start()
         self.addCleanup(opener.stop)
 
-    def reply(self, text, mime='text/csv', url=None, disposition=None):
+    def responder(self, text, mime='text/csv', url=None, disposition=None):
         def respond(request, timeout):
             response = io.BytesIO(text.encode('utf-8-sig'))
             response.status = 200
@@ -42,7 +46,19 @@ class CrawlTests(unittest.TestCase):
                 response.headers['Content-Disposition'] = value
             response.geturl = lambda: url or request.full_url
             return response
+        return respond
+
+    def reply(self, text, *args, **kwargs):
+        self.http.side_effect = self.responder(text, *args, **kwargs)
+
+    def reply_batch(self, replies):
+        def respond(request, timeout):
+            handler, = (handler for resource, handler in replies.items() if resource in request.full_url)
+            return handler(request, timeout)
         self.http.side_effect = respond
+        clock = patch('time.sleep')
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
@@ -137,12 +153,11 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(list(self.root.rglob('manifest.json')), [manifest])
 
     def test_daily_batch_rejects_shift_and_reports_failure_without_raw_values(self):
-        self.reply(LISTED + ROW)
-        listed = self.http.side_effect
-        self.reply('資料日期,股票代號,名稱,本益比,每股股利,殖利率,股價淨值比\n1090103,1000,測試,N/A,2,1,3\n')
-        otc = self.http.side_effect
-        self.http.side_effect = lambda request, timeout: (
-            listed if 'twse.com.tw' in request.full_url else otc)(request, timeout)
+        self.reply_batch({
+            'BWIBBU_d': self.responder(LISTED + ROW),
+            'pera_result': self.responder('資料日期,股票代號,名稱,本益比,每股股利,殖利率,股價淨值比\n'
+                                          '1090103,1000,測試,N/A,2,1,3\n'),
+        })
         self.assertEqual(self.crawl('11764', '11373'), 2)
         file, = self.root.glob('*/report.json')
         saved, failed = json.loads(file.read_bytes())
@@ -240,14 +255,11 @@ class CrawlTests(unittest.TestCase):
         self.http.assert_not_called()
 
     def test_margin_production_date_does_not_select_daily_date(self):
-        self.reply(MARGIN + MARGIN_ROW, disposition=DISPOSITION.replace('20200102', '20200101'))
-        margin = self.http.side_effect
-        self.reply(LISTED + ROW)
-        listed = self.http.side_effect
-        self.http.side_effect = lambda request, timeout: (
-            margin if 'MI_MARGN' in request.full_url else listed)(request, timeout)
-        with patch('time.sleep'):
-            self.assertEqual(self.crawl('11680', '--datasets', '11764'), 0)
+        self.reply_batch({
+            'MI_MARGN': self.responder(MARGIN + MARGIN_ROW, disposition=DISPOSITION.replace('20200102', '20200101')),
+            'BWIBBU_d': self.responder(LISTED + ROW),
+        })
+        self.assertEqual(self.crawl('11680', '--datasets', '11764'), 0)
         report, = self.root.glob('*/report.json')
         first, second = json.loads(report.read_bytes())
         self.assertEqual(first['production_date'], '2020-01-01')
@@ -260,3 +272,75 @@ class CrawlTests(unittest.TestCase):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.crawl(*args)
         self.http.assert_not_called()
+
+    def test_dealer_preserves_dated_original_with_signed_components(self):
+        self.reply(DEALER + DEALER_ROW)
+        self.assertEqual(self.crawl('11857', '--trade-date', '2020-01-02'), 0)
+        path, = self.root.glob('*/11857/manifest.json')
+        manifest, raw = read_receipt(path, 11857)
+        self.assertEqual(raw, (DEALER + DEALER_ROW).encode('utf-8-sig'))
+        _, receipt = verified_capture('tpex_dealer_11857', 11857, manifest, raw)
+        self.assertEqual(receipt['url'], 'https://www.tpex.org.tw/web/stock/3insti/dealer_trading/'
+                         'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data')
+        result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual((result['rows'], result['trade_date']), (1, '2020-01-02'))
+
+    def test_dealer_rejects_incomplete_or_ambiguous_ranking_without_receipt(self):
+        another = '1090102,2,1000,示例,0,0,0,0,0,0,0\n'
+        for body in (DEALER, DEALER + '\n', DEALER.replace('金額', '股數') + DEALER_ROW,
+                     DEALER + DEALER_ROW.replace(',4\n', '\n'),
+                     DEALER + DEALER_ROW.replace(',4\n', ',4,\n'),
+                     DEALER + DEALER_ROW.replace('01234A', '12-34'),
+                     DEALER + DEALER_ROW.replace('測試', ' '),
+                     DEALER + DEALER_ROW + another.replace('1000', '01234A'),
+                     DEALER + DEALER_ROW + another.replace(',2,', ',1,'),
+                     DEALER + DEALER_ROW + another.replace(',2,', ',3,'),
+                     DEALER + DEALER_ROW + another.replace('1090102', '1090103'),
+                     DEALER + DEALER_ROW.replace('1090102', '9990102'),
+                     DEALER + DEALER_ROW.replace('1090102', '２０２００１０２')):
+            with self.subTest(body=body):
+                self.reply(body)
+                self.assertEqual(self.crawl('11857'), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+        self.assertFalse(list(self.root.rglob('11857.response')))
+
+    def test_dealer_flags_each_net_discrepancy_and_counts_affected_rows_once(self):
+        text = (DEALER + DEALER_ROW
+                + '1090102,2,1000,示例,5,4,2,4,1,2,3\n'
+                + '1090102,3,1001,範例,2,1,1,1,1,-1,0\n')
+        self.reply(text)
+        self.assertEqual(self.crawl('11857'), 0)
+        report, = self.root.glob('*/report.json')
+        result, = json.loads(report.read_bytes())
+        self.assertEqual(result['net_differences'], dict(proprietary=1, hedging=2, total=1, rows=2))
+        self.assertEqual((report.parent/'11857/11857.response').read_bytes(), text.encode('utf-8-sig'))
+        self.assertNotIn('示例', report.read_text())
+
+    def test_dealer_rejects_missing_or_malformed_amounts_and_negative_purchases_or_sales(self):
+        for index, value in [(4, '-1'), (5, '-4'), (7, '-8'), (8, '-2'), (6, ''), (9, '--'),
+                             (10, '1.5'), (4, '9'*17), (5, '1_0'), (7, '２')]:
+            with self.subTest(index=index, value=value):
+                row = DEALER_ROW.strip().split(',')
+                row[index] = value
+                self.reply(DEALER + ','.join(row) + '\n')
+                self.assertEqual(self.crawl('11857'), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_dealer_participates_in_batch_date_check(self):
+        self.reply_batch({
+            'dealtr_hedge_result': self.responder(DEALER + DEALER_ROW),
+            'BWIBBU_d': self.responder(LISTED + ROW.replace('20200102', '20200103')),
+        })
+        self.assertEqual(self.crawl('11857', '11764'), 2)
+        path, = self.root.glob('*/report.json')
+        saved, failed = json.loads(path.read_bytes())
+        self.assertEqual(saved['net_differences']['rows'], 0)
+        self.assertEqual(failed, dict(id=11764, status='failed', reason='unexpected_trade_date'))
+        self.assertFalse((path.parent/'11764/manifest.json').exists())
+
+    def test_dealer_year_zero_cannot_anchor_a_batch(self):
+        self.reply(DEALER + DEALER_ROW.replace('1090102', '0000102'))
+        self.assertEqual(self.crawl('11857'), 2)
+        path, = self.root.glob('*/report.json')
+        self.assertEqual(json.loads(path.read_bytes()), [dict(id=11857, status='failed', reason='invalid_csv')])
+        self.assertFalse((path.parent/'11857/manifest.json').exists())

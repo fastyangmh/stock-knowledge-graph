@@ -2,12 +2,12 @@
 
 ## 來源與範圍
 
-僅支援[政府資料開放平臺資料集 11856](https://data.gov.tw/dataset/11856) 的單日 CSV。
+研究匯入僅支援[政府資料開放平臺資料集 11856](https://data.gov.tw/dataset/11856) 的單日 CSV。
 提供機關為金融監督管理委員會證券期貨局，來源為證券櫃檯買賣中心。
 依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)保留顯名。
 [櫃買中心使用條款](https://www.tpex.org.tw/zh-tw/gtsm_disclaimer.html?l=zh-tw)對已授權政府平臺的資料有例外。
 本次只取目錄所列資源及同資料集 OpenAPI 對照。registry 採 `offline_saved_receipt_only`，
-下載器停用，未授權發布。此資料集不分產業。其他商品、日期及其他資源須另驗。
+一般下載器停用，另可用[手動爬蟲](FINANCIAL_CRAWLER.md)取件，未授權發布。此資料集不分產業。其他商品、日期及其他資源須另驗。
 
 ## 單日收據與操作
 
@@ -100,3 +100,47 @@ uv run --locked python -m local.portable_backup restore --bundle "$p/backup" --d
 
 [實測結果](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md)確認
 首日獨有的 49 檔仍可查首日事實，未在次日補零。未證明來源曾正式撤回或修訂。
+
+## 上櫃自營商彙總表與法人明細對照
+
+```bash
+uv run --locked python -m local.crawl_financial --datasets 11857 11856
+```
+
+[11857](https://data.gov.tw/dataset/11857) 只取目錄指定的 `type=buy` 日檔。
+在終端列出的 `report.json` 檢查兩份日報是否都為 `saved` 且同日。
+批次下的 `11857/11857.response` 保存原件，`11857/manifest.json` 保存收據。
+可用 `--trade-date YYYY-MM-DD` 要求兩檔符合指定交易日，不能指定歷史日期補抓。
+本工具只保存彙總表。上方 `local.institutional_import` 僅接收 11856 的收據。
+
+- 按目錄順序核對十一欄，資料日期為單一民國七碼日期（年份不可為零），排行從 1 逐列遞增，
+  代號為 4 至 12 個英數字且唯一，名稱不可空白。保留前導零。
+- 自行買賣和避險各列買進金額、賣出金額與買賣超，末欄為買賣超合計。
+  數值須為 1 至 16 位十進位整數，僅三個買賣超欄允許正負號。缺值、錯欄、
+  同檔多日或無效排行會拒收。金額未核實倍率，不換算成股數或交易單位。
+- `net_differences` 按原值檢查三個算式。`proprietary`、`hedging` 各計買進減賣出
+  與該組買賣超不相等的列數。`total` 計兩組**表列**買賣超之和與末欄不符的列數。
+  `rows` 計至少一式不符的列數，每列只計一次。有差異仍保留原件供查核。
+  `saved` 只代表通過取件檢查，不能推論差異來自取整、修訂或錯報。
+
+### 同日兩份報表的驗收
+
+2026-12-17 在 WSL2 取得資料日期 12 月 16 日的兩份 CSV。按
+[櫃買中心 OpenAPI](https://www.tpex.org.tw/openapi/swagger.json) 的欄位說明，
+各檔分別與同日 API 按代號核對，檢查集合一致與逐列欄值。名稱去除首尾空白，
+數值去除千分位後以整數比較。下表含日期及識別欄。
+
+| CSV | 日報列數 | 同源 API | 可對照欄數 | 相符格數 |
+| --- | ---: | --- | ---: | ---: |
+| 11857 | 1,401 | `tpex_3insti_dealer_trading` | 8 | 11,208 |
+| 11856 | 893 | `tpex_3insti_daily_trading` | 20 | 17,860 |
+
+11857 有 42 列至少一式不符，分別為自行買賣 2 列、避險 36 列、合計 9 列。
+同源 API 未列自行買賣三欄。兩份 CSV 共有 301 個代號，僅彙總表有 1,100 個，
+僅法人明細有 592 個。不能將未見代號補零，或用彙總表的金額佐證明細的股數。
+明細的五個股數欄仍缺直接對照。本日明細仍未見外資自營商買賣非零正例。
+
+從交集和明細獨有代號各取一個四位數代號，僅用 11856 收據依上方操作匯入並重送，
+兩版各有 44 筆事實。備份時以 `--raw` 指向整批目錄。還原後核對所有批次檔案、
+研究版本與輸入雜湊，再以 `local.bundle_audit` 確認兩版有效。
+詳見 [M3-10](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md)。
