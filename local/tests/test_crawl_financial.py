@@ -344,3 +344,69 @@ class CrawlTests(unittest.TestCase):
         path, = self.root.glob('*/report.json')
         self.assertEqual(json.loads(path.read_bytes()), [dict(id=11857, status='failed', reason='invalid_csv')])
         self.assertFalse((path.parent/'11857/manifest.json').exists())
+
+    def test_margin_usage_preserves_original_and_validates_receipt(self):
+        text = '資料日期,排行,代號,名稱,使用率\n1090102,1,01234A,測試,12.30\n'
+        self.reply(text)
+        self.assertEqual(self.crawl('20212', '--trade-date', '2020-01-02'), 0)
+        path, = self.root.glob('*/20212/manifest.json')
+        manifest, raw = read_receipt(path, 20212)
+        self.assertEqual(raw, text.encode('utf-8-sig'))
+        _, receipt = verified_capture('tpex_margin_usage_20212', 20212, manifest, raw)
+        self.assertTrue(receipt['url'].endswith('mgused_result.php?l=zh-tw&t=D&type=Marg&o=data'))
+        result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual((result['rows'], result['trade_date']), (1, '2020-01-02'))
+
+    def test_margin_gain_reports_differences_without_rewriting_balances(self):
+        text = ('資料日期,排行,代號,名稱,前日餘額,本日餘額,使用張數\n'
+                '1090102,1,01234A,測試,2,6,4\n1090102,2,1000,測試二,0,3,2\n')
+        self.reply(text)
+        self.assertEqual(self.crawl('20213'), 0)
+        path, = self.root.glob('*/20213/manifest.json')
+        manifest, raw = read_receipt(path, 20213)
+        self.assertEqual(raw, text.encode('utf-8-sig'))
+        _, receipt = verified_capture('tpex_margin_gain_20213', 20213, manifest, raw)
+        self.assertTrue(receipt['url'].endswith('margin_rank_result.php?l=zh-tw&t=D&type=MargGain&o=data'))
+        result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual((result['rows'], result['trade_date'], result['change_differences']), (2, '2020-01-02', 1))
+
+    def test_malformed_margin_rankings_never_issue_receipts(self):
+        usage = '資料日期,排行,代號,名稱,使用率\n'
+        gain = '資料日期,排行,代號,名稱,前日餘額,本日餘額,使用張數\n'
+        first = '1090102,1,1000,測試,'
+        second = '1090102,2,1001,測試二,'
+        for dataset, text in [
+            ('20212', usage),
+            ('20212', usage + first + '1.234'),
+            ('20212', usage + first + '-1'),
+            ('20212', usage + first + 'NaN'),
+            ('20212', usage + first + '1\n' + second.replace('1001', '1000') + '0'),
+            ('20212', usage + first + '1\n' + second.replace('1090102', '1090103') + '0'),
+            ('20212', usage + second + '1'),
+            ('20212', usage + first.replace('1090102', '1090230') + '1'),
+            ('20213', gain.replace('前日餘額', '餘額') + first + '0,2,2'),
+            ('20213', gain + first + '2,3'),
+            ('20213', gain + first + '2,3,'),
+            ('20213', gain + first + '2,-3,1'),
+            ('20213', gain + first + '2,3,1.0'),
+            ('20213', gain + first.replace('測試', ' ') + '2,3,1'),
+        ]:
+            with self.subTest(dataset=dataset, text=text):
+                self.reply(text)
+                self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+        self.assertFalse(list(self.root.rglob('*.response')))
+
+    def test_margin_rankings_share_the_batch_trade_date(self):
+        self.reply_batch({
+            'mgused_result': self.responder('資料日期,排行,代號,名稱,使用率\n1090102,1,1000,測試,0\n'),
+            'margin_rank_result': self.responder('資料日期,排行,代號,名稱,前日餘額,本日餘額,使用張數\n'
+                                                 '1090103,1,1000,測試,0,2,2\n'),
+        })
+        self.assertEqual(self.crawl('20212', '20213'), 2)
+        path, = self.root.glob('*/report.json')
+        saved, failed = json.loads(path.read_bytes())
+        self.assertEqual(saved['status'], 'saved')
+        self.assertEqual(failed, dict(id=20213, status='failed', reason='unexpected_trade_date'))
+        self.assertTrue((path.parent/'20212/manifest.json').is_file())
+        self.assertFalse((path.parent/'20213/manifest.json').exists())

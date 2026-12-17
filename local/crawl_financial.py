@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
-from . import chip_import, dealer_summary, institutional_import, listed_margin, margin_import
+from . import chip_import, dealer_summary, institutional_import, listed_margin, margin_import, tpex_rankings
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -34,6 +34,7 @@ VALUATIONS = {
             ('本益比', '每股股利', '殖利率', '股價淨值比')),
 }
 CHIP = {r.catalog_id: r for r in (institutional_import.REPORT, margin_import.REPORT)}
+RANKINGS = {11857: dealer_summary.summary, 20212: tpex_rankings.usage_summary, 20213: tpex_rankings.gain_summary}
 SECTORS = dict(general='ci', insurance='ins', financial='basi', securities_futures='bd',
                financial_holding='fh', mixed_industry='mim')
 
@@ -73,6 +74,10 @@ RESOURCES = {
                     'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data', reviewed_at='2026-12-17'),
     11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
                     '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
+    20212: Resource('tpex_margin_usage_20212', 'https://www.tpex.org.tw/web/stock/margin_trading/'
+                    'margin_used/mgused_result.php?l=zh-tw&t=D&type=Marg&o=data', reviewed_at='2026-12-17'),
+    20213: Resource('tpex_margin_gain_20213', 'https://www.tpex.org.tw/web/stock/margin_trading/'
+                    'short_sell/margin_rank_result.php?l=zh-tw&t=D&type=MargGain&o=data', reviewed_at='2026-12-17'),
     11387: Resource(CHIP[11387].source_id, 'https://www.tpex.org.tw/web/stock/margin_trading/'
                     'margin_balance/margin_bal_result.php?l=zh-tw&o=data'),
     11373: Resource('tpex_valuation_11373',
@@ -157,8 +162,8 @@ def chip_summary(report, body):
 
 
 def validate_csv(dataset, body, received, expected):
-    if dataset == 11857:
-        summary = dealer_summary.summary(body)
+    if dataset in RANKINGS:
+        summary = RANKINGS[dataset](body)
     elif dataset in CHIP:
         summary = chip_summary(CHIP[dataset], body)
     else:

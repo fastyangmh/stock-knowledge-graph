@@ -71,7 +71,7 @@
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-[操作與備份架構](FINANCIAL_CRAWLER.md)
+另驗上市資券、上櫃自營商彙總及兩份融資排行，手動爬蟲共支援 24 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -109,6 +109,7 @@
 [自營商彙總表 11857](INSTITUTIONAL_TRADING.md#上櫃自營商彙總表與法人明細對照) 已驗私有取件及原值差異，另驗第三日 11856。彙總表金額無法佐證法人股數。
 [M3-05 上櫃融資融券](../.scratch/m3-evidence-sources/issues/05-margin.md) 已驗 11387 單日匯入、重播與法人共庫還原。
 [上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可私有擷取，已核對檔名產製日、空白及同源 API，交易日與數量定義仍待確認。
+[上櫃融資排行 20212、20213](MARGIN_TRADING.md#上櫃融資排行與餘額對照) 已驗兩份原件、同源 API、同日 11387 交集及整組還原。
 [M3-11 上市日期、單位及獨立核對](../.scratch/m3-evidence-sources/issues/11-margin-sources.md) 已驗 11387 三個交易日。相鄰日報的融資餘額先後有一筆、兩筆差異，融券餘額全符。仍待差異說明、單位、獨立佐證與上市交易日依據。
 
 **工作：** 先選已確認可用的官方法人、融資融券等資料集；定義來源與欄位，不因第三方API存在就直接公開。
