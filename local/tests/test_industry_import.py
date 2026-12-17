@@ -17,6 +17,12 @@ ROW = ['1091014', '109', '3', '1000', '甲公司', '服務,合成', '99', '10', 
 OBSERVED = '2020-10-15T00:00:00Z'
 
 
+def industry_csv(*rows, header=HEADER):
+    data = io.StringIO(newline='')
+    csv.writer(data).writerows([header, *rows])
+    return data.getvalue()
+
+
 class IndustryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -30,9 +36,7 @@ class IndustryTests(unittest.TestCase):
         self.dataset = 20756
 
     def capture(self, *rows, observed=OBSERVED, header=HEADER):
-        data = io.StringIO(newline='')
-        csv.writer(data).writerows([header, *rows])
-        body = data.getvalue().encode('utf-8-sig')
+        body = industry_csv(*rows, header=header).encode('utf-8-sig')
         dataset = self.dataset
         filename = {20756: 't187ap14_L', 20757: 't187ap14_O', 18415: 't187ap04_L'}[dataset]
         self.response = self.manifest.parent/f'{dataset}.response'

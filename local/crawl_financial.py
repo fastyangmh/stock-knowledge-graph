@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
-from . import (announcement_import, chip_import, dealer_summary, institutional_import, listed_margin,
-               margin_import, tpex_rankings)
+from . import (announcement_import, chip_import, dealer_summary, industry_import, institutional_import,
+               listed_margin, margin_import, tpex_rankings)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -68,6 +68,8 @@ class Resource:
 
 RESOURCES = {
     **{n: Resource(f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
+    20756: Resource('twse-industry-20756', 'https://mopsfin.twse.com.tw/opendata/t187ap14_L.csv', reviewed_at='2026-12-17'),
+    20757: Resource('tpex-industry-20757', 'https://mopsfin.twse.com.tw/opendata/t187ap14_O.csv', reviewed_at='2026-12-17'),
     18415: Resource('twse-mops-18415', 'https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv', reviewed_at='2026-12-17'),
     18418: Resource('tpex-mops-18418', 'https://mopsfin.twse.com.tw/opendata/t187ap04_O.csv', reviewed_at='2026-12-17'),
     11680: Resource('twse_margin_11680',
@@ -164,6 +166,14 @@ def chip_summary(report, body):
     return dict(rows=count, trade_date=item.day.isoformat())
 
 
+def industry_summary(dataset, manifest, body):
+    payload = industry_import.project(manifest, body, dataset)
+    validate_payload(payload)
+    documents = payload['documents']
+    return dict(rows=len(documents), industries=len({doc['industry'] for doc in documents}),
+                report_date=documents[0]['source_report_date'], period_end=documents[0]['period_end'])
+
+
 def announcement_summary(dataset, manifest, body):
     payload = announcement_import.project(manifest, body, dataset, record=None)
     validate_payload(payload)
@@ -210,7 +220,9 @@ def capture(dataset, source, folder, expected):
         raise RejectedCapture('invalid_receipt') from exc
     try:
         undated_report = RESOURCES[dataset].undated_report
-        if dataset in announcement_import.MARKETS:
+        if dataset in industry_import.MARKETS:
+            summary = industry_summary(dataset, manifest, body)
+        elif dataset in announcement_import.MARKETS:
             summary = announcement_summary(dataset, manifest, body)
         elif undated_report is not None:
             summary = undated_report(body, headers, received)
