@@ -5,6 +5,8 @@ import hashlib
 import re
 import tempfile
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -13,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
-from . import chip_import, institutional_import, margin_import
+from . import chip_import, institutional_import, listed_margin, margin_import
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -42,23 +44,47 @@ def statement_url(spec):
     return f'https://mopsfin.twse.com.tw/opendata/t187ap{form}_{market}_{SECTORS[spec.sector]}.csv'
 
 
+class RejectedCapture(ValueError):
+    """A diagnostic safe for the run report, without server-supplied text."""
+
+
+def listed_margin_report(body, headers, received):
+    try:
+        info = listed_margin.production_info(headers, received.astimezone(ZoneInfo('Asia/Taipei')).date())
+    except ValueError as exc:
+        raise RejectedCapture('invalid_filename') from exc
+    return dict(info, **listed_margin.summary(body))
+
+
+@dataclass(frozen=True)
+class Resource:
+    source_id: str
+    url: str
+    reviewed_at: str = '2026-12-16'
+    undated_report: Callable | None = None
+
+
 RESOURCES = {
-    **{n: (f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
-    11856: (CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
-            '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
-    11387: (CHIP[11387].source_id, 'https://www.tpex.org.tw/web/stock/margin_trading/'
-            'margin_balance/margin_bal_result.php?l=zh-tw&o=data'),
-    11373: ('tpex_valuation_11373',
-            'https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=data'),
-    11764: ('twse_valuation_11764', 'https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?response=open_data'),
+    **{n: Resource(f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
+    11680: Resource('twse_margin_11680',
+                    'https://www.twse.com.tw/exchangeReport/MI_MARGN?response=open_data&selectType=ALL',
+                    reviewed_at='2026-12-17', undated_report=listed_margin_report),
+    11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
+                    '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
+    11387: Resource(CHIP[11387].source_id, 'https://www.tpex.org.tw/web/stock/margin_trading/'
+                    'margin_balance/margin_bal_result.php?l=zh-tw&o=data'),
+    11373: Resource('tpex_valuation_11373',
+                    'https://www.tpex.org.tw/web/stock/aftertrading/peratio_analysis/pera_result.php?l=zh-tw&o=data'),
+    11764: Resource('twse_valuation_11764', 'https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?response=open_data'),
 }
 
 
 def reviewed_source(dataset):
-    sid, url = RESOURCES[dataset]
-    source = registered_dataset(sid)
-    if (source['resource_url'] != url or source['dataset_url'] != f'https://data.gov.tw/dataset/{dataset}'
-            or source.get('manual_capture_reviewed_at') != '2026-12-16'
+    resource = RESOURCES[dataset]
+    source = registered_dataset(resource.source_id)
+    if (source['resource_url'] != resource.url
+            or source['dataset_url'] != f'https://data.gov.tw/dataset/{dataset}'
+            or source.get('manual_capture_reviewed_at') != resource.reviewed_at
             or source.get('enabled') is not False or source.get('redistribution_reviewed') is not False
             or source.get('license_reviewed') is not True or source.get('format') != 'csv'
             or source.get('usage') != 'offline_saved_receipt_only'
@@ -66,10 +92,6 @@ def reviewed_source(dataset):
             or not source.get('provider') or not source.get('attribution')):
         raise ValueError('source review required')
     return source
-
-
-class RejectedCapture(ValueError):
-    """A diagnostic safe for the run report, without server-supplied text."""
 
 
 def validate_listed_dates(row, day):
@@ -153,17 +175,23 @@ def capture(dataset, source, folder, expected):
     started = datetime.now(timezone.utc)
     with build_opener(NoRedirect()).open(request, timeout=20) as response:
         body = capture_response(response, url, MAX_RESPONSE)
+        headers = response.headers
     received = datetime.now(timezone.utc)
     manifest = canonical([dict(id=dataset, catalog=source['dataset_url'], url=body.metadata['response_url'],
                                started_at=started.isoformat(), received_at=received.isoformat(),
                                status=str(body.metadata['http_status']), mime=body.metadata['content_type'],
                                exit=0, error='', bytes=len(body), sha256=hashlib.sha256(body).hexdigest())])
     try:
-        verified_capture(source['dataset_id'], dataset, manifest, body)
+        _, receipt = verified_capture(source['dataset_id'], dataset, manifest, body)
     except ValueError as exc:
         raise RejectedCapture('invalid_receipt') from exc
     try:
-        summary = validate_csv(dataset, body, received, expected)
+        undated_report = RESOURCES[dataset].undated_report
+        if undated_report is not None:
+            summary = undated_report(body, headers, received)
+            summary['sha256'] = receipt['sha256']
+        else:
+            summary = validate_csv(dataset, body, received, expected)
     except RejectedCapture:
         raise
     except (ValueError, csv.Error) as exc:
@@ -177,11 +205,14 @@ def capture(dataset, source, folder, expected):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('local/private/financial-captures'))
-    parser.add_argument('--datasets', nargs='+', required=True, type=int, choices=RESOURCES)
-    parser.add_argument('--trade-date', type=iso_date, help='require this date on daily reports')
+    parser.add_argument('--datasets', action='extend', nargs='+', required=True, type=int, choices=RESOURCES)
+    parser.add_argument('--trade-date', type=iso_date, help='require this date on dated daily reports (incompatible with 11680)')
     args = parser.parse_args(argv)
     if len(set(args.datasets)) != len(args.datasets):
         parser.error('duplicate datasets')
+    for dataset in args.datasets:
+        if args.trade_date and RESOURCES[dataset].undated_report is not None:
+            parser.error(f'{dataset} contains no trade date; capture it separately without --trade-date')
     try:
         root = guarded_private_path(args.root)
         sources = {n: reviewed_source(n) for n in args.datasets}

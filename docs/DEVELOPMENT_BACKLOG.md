@@ -106,6 +106,7 @@
 [M3-04 上櫃法人](../.scratch/m3-evidence-sources/issues/04-institutional.md) 已驗 11856 單日匯入、重播、稽核與還原。
 [M3-10 獨立抽檢、真實修訂與上市權利](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md) 已補驗兩日 92 檔與單日缺列重播，同源對照相符。獨立原件、實際修訂及上市使用條件仍待補。
 [M3-05 上櫃融資融券](../.scratch/m3-evidence-sources/issues/05-margin.md) 已驗 11387 單日匯入、重播與法人共庫還原。
+[上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可私有擷取，已核對檔名產製日、空白及同源 API，交易日與數量定義仍待確認。
 [M3-11 上市日期、單位及獨立核對](../.scratch/m3-evidence-sources/issues/11-margin-sources.md) 已驗 11387 三個交易日。相鄰日報的融資餘額先後有一筆、兩筆差異，融券餘額全符。仍待差異說明、單位、獨立佐證與上市交易日依據。
 
 **工作：** 先選已確認可用的官方法人、融資融券等資料集；定義來源與欄位，不因第三方API存在就直接公開。

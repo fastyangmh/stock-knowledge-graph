@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -16,6 +17,12 @@ LISTED = '日期,證券代號,證券名稱,收盤價,殖利率(%),股利年度,�
 ROW = '20200102,1000,測試,10,2,108,4,1,108Q3\n'
 
 
+MARGIN = ('股票代號,股票名稱,融資買進,融資賣出,融資現金償還,融資前日餘額,融資今日餘額,融資限額,'
+          '融券買進,融券賣出,融券現券償還,融券前日餘額,融券今日餘額,融券限額,資券互抵,註記\n')
+MARGIN_ROW = '1000,測試,10,3,2,20,25,80,1,5,2,10,12,80,,\n'
+DISPOSITION = 'attachment; filename="MI_MARGN_ALL_20200102.csv"'
+
+
 class CrawlTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -25,11 +32,14 @@ class CrawlTests(unittest.TestCase):
         self.http = opener.start()
         self.addCleanup(opener.stop)
 
-    def reply(self, text, mime='text/csv', url=None):
+    def reply(self, text, mime='text/csv', url=None, disposition=None):
         def respond(request, timeout):
             response = io.BytesIO(text.encode('utf-8-sig'))
             response.status = 200
-            response.headers = {'Content-Type': mime}
+            response.headers = Message()
+            response.headers['Content-Type'] = mime
+            for value in ([disposition] if isinstance(disposition, str) else disposition or []):
+                response.headers['Content-Disposition'] = value
             response.geturl = lambda: url or request.full_url
             return response
         self.http.side_effect = respond
@@ -177,3 +187,76 @@ class CrawlTests(unittest.TestCase):
             with self.subTest(period=period):
                 self.reply(LISTED + ROW.replace('108Q3', period))
                 self.assertEqual(self.crawl('11764'), 0)
+
+    def test_margin_filename_is_production_only(self):
+        text = MARGIN + MARGIN_ROW
+        self.reply(text, disposition=DISPOSITION)
+        self.assertEqual(self.crawl('11680'), 0)
+        manifest, = self.root.glob('*/11680/manifest.json')
+        receipt, body = read_receipt(manifest, 11680)
+        self.assertEqual(body, text.encode('utf-8-sig'))
+        _, entry = verified_capture('twse_margin_11680', 11680, receipt, body)
+        result, = json.loads((manifest.parents[1]/'report.json').read_bytes())
+        self.assertEqual(result['filename'], 'MI_MARGN_ALL_20200102.csv')
+        self.assertEqual(result['production_date'], '2020-01-02')
+        self.assertEqual(result['sha256'], entry['sha256'])
+        self.assertEqual(result['rows'], 1)
+        self.assertNotIn('trade_date', result)
+
+    def test_margin_columns_blanks_and_explicit_zero_are_distinct(self):
+        self.reply(MARGIN + MARGIN_ROW + '1001,示例,0, ,0,,5,12,4,0,,,0,1,0,註\n', disposition=DISPOSITION)
+        self.assertEqual(self.crawl('11680'), 0)
+        report, = self.root.glob('*/report.json')
+        result, = json.loads(report.read_bytes())
+        self.assertEqual((result['blank_cells'], result['zero_cells']), (5, 5))
+        self.assertEqual(result['checked_balances'], {'financing': 1, 'short': 1})
+
+    def test_margin_rejects_bad_identity_schema_numbers_and_conflicting_balances(self):
+        for bad in [MARGIN.replace('融資限額', '限額') + MARGIN_ROW, MARGIN + MARGIN_ROW * 2,
+                    MARGIN + MARGIN_ROW.replace('測試', ''), MARGIN + MARGIN_ROW.replace('1000', 'X'),
+                    MARGIN + MARGIN_ROW.replace('25', '-1'), MARGIN + MARGIN_ROW.replace('10,3', '1.2,3'),
+                    MARGIN + MARGIN_ROW.replace('25', '26'), MARGIN + MARGIN_ROW.replace('12', '13'),
+                    MARGIN + MARGIN_ROW + ',' * 15 + '\n', MARGIN]:
+            with self.subTest(bad=bad):
+                self.reply(bad, disposition=DISPOSITION)
+                self.assertEqual(self.crawl('11680'), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_margin_rejects_ambiguous_or_invalid_production_dates(self):
+        for header in (None, DISPOSITION.replace('20200102', '29991231'),
+                       DISPOSITION.replace('20200102', '20200230'),
+                       DISPOSITION.replace('MI_', '../MI_'), [DISPOSITION, DISPOSITION]):
+            with self.subTest(header=header):
+                self.reply(MARGIN + MARGIN_ROW, disposition=header)
+                self.assertEqual(self.crawl('11680'), 2)
+        self.assertFalse(list(self.root.rglob('11680.response')))
+        for report in self.root.glob('*/report.json'):
+            self.assertEqual(json.loads(report.read_bytes())[0]['reason'], 'invalid_filename')
+
+    def test_margin_cannot_claim_a_trade_date_even_in_a_batch(self):
+        with self.assertRaises(SystemExit) as failure, redirect_stderr(io.StringIO()):
+            self.crawl('11764', '11680', '--trade-date', '2020-01-02')
+        self.assertEqual(failure.exception.code, 2)
+        self.http.assert_not_called()
+
+    def test_margin_production_date_does_not_select_daily_date(self):
+        self.reply(MARGIN + MARGIN_ROW, disposition=DISPOSITION.replace('20200102', '20200101'))
+        margin = self.http.side_effect
+        self.reply(LISTED + ROW)
+        listed = self.http.side_effect
+        self.http.side_effect = lambda request, timeout: (
+            margin if 'MI_MARGN' in request.full_url else listed)(request, timeout)
+        with patch('time.sleep'):
+            self.assertEqual(self.crawl('11680', '--datasets', '11764'), 0)
+        report, = self.root.glob('*/report.json')
+        first, second = json.loads(report.read_bytes())
+        self.assertEqual(first['production_date'], '2020-01-01')
+        self.assertEqual(second['trade_date'], '2020-01-02')
+
+    def test_repeated_dataset_options_cannot_hide_a_date_conflict_or_duplicate(self):
+        self.reply(LISTED + ROW)
+        for args in [('11680', '--datasets', '11764', '--trade-date', '2020-01-02'),
+                     ('11764', '--datasets', '11764')]:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.crawl(*args)
+        self.http.assert_not_called()
