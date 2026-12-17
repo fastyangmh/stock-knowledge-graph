@@ -50,6 +50,7 @@
 ### P0-02｜真實前端與CDN驗收
 
 [M1-03 圖譜](../.scratch/private-research-ready/issues/03-graph-browser.md) 的 HTTP、原 CDN、桌機／手機及唯讀 Pages 已驗收。[M1-04 歷史與事件頁](../.scratch/private-research-ready/issues/04-history-event-browser.md) 的桌機與手機 HTTP 驗收已通過。
+[M1-14 預覽回應取消](../.scratch/private-research-ready/issues/14-preview-disconnect.md) 已驗回寫時中斷連線、後續請求及解析器診斷。
 
 **工作：** 使用網站固定的Cytoscape 3.30.4與真實HTTP／HTTPS回應，測圖譜、歷史、事件統計、手機介面、失敗恢復和WebCrypto雜湊。保留現有記憶體fixture作單元測試，但不能替代此項。
 

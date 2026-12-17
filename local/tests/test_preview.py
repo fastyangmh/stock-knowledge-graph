@@ -1,12 +1,17 @@
 """Read-only preview tests use actual loopback HTTP; no external connections."""
 import http.client
+import io
 import json
+import socket
+import struct
+import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing, redirect_stderr
 from unittest.mock import patch
 from pathlib import Path
-from local.preview import make_server, snapshot, ASSETS
+from local.preview import make_server, server_from_files, snapshot, ASSETS
 
 
 class PreviewTests(unittest.TestCase):
@@ -62,3 +67,57 @@ class PreviewTests(unittest.TestCase):
         for budget in (0,-1,True,1.5):
             with self.subTest(budget=budget), self.assertRaises(ValueError):
                 snapshot(self.data,root=self.site,max_bytes=budget)
+
+
+class CancelledResponseTests(unittest.TestCase):
+    def test_cancelled_body_does_not_log_a_traceback_and_next_request_works(self):
+        self.check_cancelled_response(reset=False)
+
+    def test_reset_before_headers_does_not_log_a_traceback_and_next_request_works(self):
+        self.check_cancelled_response(reset=True)
+
+    def check_cancelled_response(self, *, reset):
+        started = threading.Event()
+        release = threading.Event()
+
+        def resolve(parsed):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("client did not release response")
+            return b"x", "text/plain"
+
+        errors = io.StringIO()
+        files = {"/ok": (b"ready", "text/plain")}
+        with redirect_stderr(errors), server_from_files(files, port=0, resolver=resolve) as server:
+            # Closing the server must join both request threads before we inspect stderr.
+            server.daemon_threads = False
+            server.timeout = 5
+            with socket.create_connection(server.server_address, timeout=5) as peer:
+                peer.sendall(f"GET /slow HTTP/1.1\r\nHost: localhost:{server.server_port}\r\n\r\n".encode())
+                server.handle_request()
+                self.assertTrue(started.wait(5))
+                if reset:
+                    linger = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)
+                    peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+            release.set()
+            with closing(http.client.HTTPConnection(*server.server_address, timeout=5)) as client:
+                client.request("GET", "/ok")
+                server.handle_request()
+                response = client.getresponse()
+                self.assertEqual((response.status, response.read()), (200, b"ready"))
+        self.assertFalse(errors.getvalue(), errors.getvalue())
+
+    def test_resolver_failure_still_reaches_server_diagnostics(self):
+        def resolve(parsed):
+            raise BrokenPipeError("synthetic resolver failure")
+
+        errors = io.StringIO()
+        with redirect_stderr(errors), server_from_files({}, port=0, resolver=resolve) as server:
+            server.daemon_threads = False
+            server.timeout = 5
+            with closing(http.client.HTTPConnection(*server.server_address, timeout=5)) as client:
+                client.request("GET", "/compare")
+                server.handle_request()
+                with self.assertRaises(http.client.RemoteDisconnected):
+                    client.getresponse()
+        self.assertIn("BrokenPipeError: synthetic resolver failure", errors.getvalue())
