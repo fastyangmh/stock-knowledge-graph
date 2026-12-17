@@ -104,7 +104,10 @@ uv run --locked python -m local.market_review \
 不得以新聞索引、一般檔缺列、數值差異或發行人更正充當交易所行情通知。
 資料使用範圍須另就通知原件確認。此功能不連線取得通知。通知證據網址沿用抽檢的 4096 字元上限。
 通知登錄時若驗證發生 ValueError，CLI 在私有輸出目錄保存階段為
-`notice_validation` 的失敗報告，不附原件或通知文字。參數錯誤、鎖定及檔案系統錯誤另查終端輸出。
+`notice_validation` 的 `retrieval-failure-*.json`，不附原件或通知文字。
+這包括替代檔的 `replacement_unit_review.trading_scope` 填成陣列或物件，以及通知輸入的
+JSON 巢狀層次超過解碼器上限。交易範圍須為既有的單一字串，逐欄差異填在 `field_scopes`。
+修正輸入後可重送，另用 `--known-at` 查驗採用版本。參數錯誤、鎖定及檔案系統錯誤另查終端輸出。
 
 先在私有副本查詢已保存的股票。以下使用合成代號，請依原件替換代號及日期。
 使用自訂庫時，兩個命令都要指定同一組 `--db` 及 `--output`。

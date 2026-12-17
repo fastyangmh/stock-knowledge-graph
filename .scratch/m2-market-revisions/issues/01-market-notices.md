@@ -48,3 +48,40 @@ WSL Playwright 1.66.0、Chromium headless 160.0.8195.19 執行
 `scripts/event_facts_browser_smoke.py` 的 9 項合成資料檢查，退出 0。
 涵蓋完整、混合、舊版及純舊版、390 px 行動版與 HTTP 私有檔案隔離。頁面錯誤 0。
 瀏覽器工具獨立載入，未更改專案依賴。
+
+## 通知驗證失敗摘要補驗
+
+基準 `3cae03c`。依 P2-04 及[通知驗證契約](../../../docs/MARKET_PRICES.md#行情來源明示更正撤回與重發)，
+補驗更正通知內單位審閱的交易範圍不是字串，以及通知 JSON 巢狀層次超出讀取能力的情況。
+驗證被拒時保留一份 `notice_validation` 私有失敗摘要，不收錄通知文字、證據或替代檔。
+拒收後舊版查詢結果與最近成功指標仍可用。未變更有效通知的處理、研究定義或原件權利。
+
+用行情 CLI、既有歷史讀者與私有報告驗證失敗保全與修正後重送。測試用合成通知，
+不替代 [02](02-exchange-evidence.md) 的正式通知驗收。檔案系統與鎖定失敗另查終端。
+
+2026-12-17 WSL2 Python 3.11.14。先重現交易範圍為陣列及物件時出現 `TypeError`，
+巢狀 JSON 讀取時出現 `RecursionError`，三者皆漏寫失敗摘要。先驗交易範圍型別，
+僅將解碼器的遞迴深度錯誤轉成驗證錯誤。四個行情測試檔共 129 項測試、118 個子測試通過。
+另用合成資料執行 12 次 CLI，3 次預期拒收各產生一份摘要，9 次成功。
+修正後同一份通知登錄兩次僅存一份，前後截止各讀到對應版本，原成功指標未變。
+
+在 WSL 專案根目錄執行，兩個命令均退出 0。
+
+```bash
+uv run --locked python -m pytest -q --tb=short local/tests/test_market*.py
+uv run --locked python -m local.check
+```
+
+獨立 CLI 驗收在空白私有目錄執行，沿用[通知參數](../../../docs/MARKET_PRICES.md#行情來源明示更正撤回與重發)。
+合成輸入取自 `local/tests/test_market_notices.py` 的 `CSV`、`FIXED` 及
+`test_market_unit_review.py` 的 `definition(FIXED)`，全程沿用同一組 `--db`、`--output`。
+這台 WSL 的私有驗收腳本為 `wsl-goal/notice-verify-1217.py`，從工作樹根目錄用
+`uv run --locked python - < "$SCRIPT"` 執行，將 `SCRIPT` 指向該檔的完整路徑，腳本退出 0。
+
+1. 以 `uv run --locked python -m local.market_prices --market twse --symbols 1000 --expected-date 2020-01-02`
+   加入 `--input` 登錄原檔，以 `--known-at` 查原觀察，保留此截止及兩個雜湊。兩次均退出 0。
+2. 用此截止作為更正通知的三個時間，以 `--notice`、`--notice-evidence`、`--input` 登錄。
+   依序測試替代審閱的交易範圍為空陣列、空物件，以及通知 JSON 含兩千層巢狀陣列。
+   每次登錄退出 1，接著各用原截止查詢一次，退出 0。核對三份摘要、原觀察及成功指標。
+3. 移除不適用的單位審閱，以原定義登錄有效合成更正兩次，分別查最新與原截止。
+   四次均退出 0，只有最新截止採用替代檔。
