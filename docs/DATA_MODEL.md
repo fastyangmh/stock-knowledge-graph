@@ -79,6 +79,19 @@ erDiagram
 
 節點最低重要欄位是 `id`、`label`、`type`，可附 `published_at`／`available_at`／`source_id`／描述等屬性。邊有 `id`、`source`、`target`、`relation`，並可包含 `score`、`method`、`model_id`、`as_of`、`evidence_ids`。`score` 若存在必須有限且在 [-1,1]，但**不同類型的關係分數不能混用**。
 
+### 選用的盤後分析
+
+索引可附 `daily_analysis`。舊索引沒有此欄位時省略分析區，不影響圖譜。
+摘要只接受以下三個欄位，發布驗證拒絕索引內各層重複鍵。
+
+- `trade_date` 為臺北交易日 `YYYY-MM-DD`，不能晚於臺北今天。與圖譜的 `generated_at` 分開。
+- `twse` 和 `tpex` 各含四位數代號收盤高於、等於、低於當日開盤及缺價的筆數
+  `higher`、`equal`、`lower`、`missing`。四項皆為非負整數，每市合計最多 10,000 筆，
+  前三項合計須大於零，作為比例分母。
+
+見[雙市場盤後分析預覽](OPERATIONS.md#雙市場盤後分析預覽)。此欄位由私有預覽工具產生，
+不改 SQLite 或圖檔。
+
 ## 4. JSON 匯出與驗證規範
 
 - `manifest.stocks[].path` 是從網站根目錄起算的相對路徑；不能包含穿越目錄的路徑。

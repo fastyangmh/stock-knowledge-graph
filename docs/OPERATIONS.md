@@ -38,6 +38,35 @@ git status --short
 
 完整參數示例見 [資料處理管線](DATA_PIPELINE.md)。`local.run_after_close` 是**私有預覽入口**，其 `--publish` 明確拒絕。沒有 cron／systemd timer；請勿自行視為已啟用每日更新。
 
+### 雙市場盤後分析預覽
+
+人工核實交易日與盤後出表後，準備同批私有擷取目錄。各子目錄 `11549/`、`11371/`
+須有同編號的 `.response` CSV 及單筆收據陣列 `manifest.json`，格式見
+[收據檢查](../local/offline_receipt.py)。僅使用經核對的官方資源。使用新的 WSL Linux
+私有輸出目錄，以下日期為格式範例。
+
+```bash
+uv run --locked python -m local.daily_analysis --captures local/private/captures \
+  --trade-date 2026-01-05 --output local/private/daily-preview
+uv run --locked python -m local.preview --data-dir local/private/daily-preview --port 8765
+```
+
+開啟 `http://127.0.0.1:8765/`。產生摘要的 CLI 離線執行，不推送。瀏覽器預覽仍會
+從 unpkg 載入固定版 Cytoscape，詳見[前端說明](FRONTEND_AND_PREVIEW.md)。
+CLI 核對兩份收據的官方網址、
+成功回應、時間先後、位元組數與雜湊，要求整份日檔日期一致且代號不重複。
+[上市](https://data.gov.tw/dataset/11549)與[上櫃](https://data.gov.tw/dataset/11371)
+各取四位數代號，計算同日未還原收盤價相對開盤價的方向分布。開收任一缺價列入缺價數，
+每市至少一筆可比。上市七欄全空只計缺價，上櫃四個價格全為四條短線且三項總數為零
+沿用既有缺價規則。兩端拒絕晚於臺北當天的日期。各比率以可比筆數為分母，四捨五入可能有尾差。此統計無市值權重，
+不能推論日報酬或指數漲跌。
+
+預覽沿用公開圖檔。索引的 `daily_analysis` 僅含 `trade_date` 及 `twse`、`tpex` 各自的
+`higher`、`equal`、`lower`、`missing`。圖譜產生時間獨立保留。發布前仍須人工核對
+實際交易日、來源完整度、是否已有新版、兩市數量、[顯名要求](https://data.gov.tw/license)
+及本節下方的發布條件。收據無法證明上游完整性或最終版次。僅可審查索引新增的摘要，
+不將收據、個別報價或私有研究圖放入公開目錄。若舊版未含摘要，可用其索引回復。
+
 ## 3. 人工發布（需額外確認）
 
 在符合資料使用權利與完整驗證的前提下，才以受控匯出方式更新公開 `data/`（不是把未審查的私有文件直接複製上傳）。先檢視：

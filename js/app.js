@@ -41,6 +41,45 @@
     anchor.href = safe; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; anchor.referrerPolicy = 'no-referrer';
     parent.append(document.createTextNode(' '));
   }
+  function showDailyAnalysis(summary) {
+    const panel = $('daily-analysis');
+    panel.hidden = true;
+    panel.replaceChildren();
+    if (!summary) return;
+
+    element('h2', '盤後分析', panel);
+    element('time', summary.trade_date, panel).dateTime = summary.trade_date;
+    element('p', '四位數證券代號 · 比較當日未還原收盤價與開盤價。缺價排除於分母，未與前一日收盤比較。', panel).className = 'note';
+    const markets = element('div', undefined, panel);
+    markets.className = 'markets';
+    for (const [name, counts] of [['上市', summary.twse], ['上櫃', summary.tpex]]) {
+      const distribution = U.dailyDistribution(counts);
+      const card = element('article', undefined, markets);
+      element('h3', name, card);
+      element('span', `可比較 ${distribution.total} 筆 · 缺價 ${counts.missing} 筆`, card).className = 'note';
+      const bar = element('div', undefined, card);
+      bar.className = 'distribution';
+      bar.setAttribute('aria-hidden', 'true');
+      const labels = element('dl', undefined, card);
+      for (const [key, label] of [['higher','高於開盤'], ['equal','等於開盤'], ['lower','低於開盤']]) {
+        const segment = element('span', undefined, bar);
+        segment.className = key;
+        segment.style.flexGrow = counts[key];
+        const group = element('div', undefined, labels);
+        element('dt', label, group).className = key;
+        element('dd', distribution[key], group);
+        element('dd', `${counts[key]} 筆`, group).className = 'note';
+      }
+    }
+    const credit = element('p', `本分析整理自金融監督管理委員會證券期貨局 ${summary.trade_date.slice(0,4)} 年開放資料（政府資料開放平臺） `, panel);
+    credit.className = 'note';
+    safeLink(credit, 'https://data.gov.tw/dataset/11549', '盤後資訊 > 個股日成交資訊');
+    safeLink(credit, 'https://data.gov.tw/dataset/11371', '上櫃股票收盤行情');
+    credit.append('原始資料依');
+    safeLink(credit, 'https://data.gov.tw/license', '政府資料開放授權條款第1版');
+    credit.append('公開，遵守條款即可利用。提供機關未就本分析背書。');
+    panel.hidden = false;
+  }
   function showDetails(data) {
     ui.details.replaceChildren();
     element('h2', data.label || U.RELATIONS[data.relation] || data.relation || data.id, ui.details);
@@ -190,11 +229,13 @@
   }
   async function loadManifest() {
     const req = beginRequest(); clearGraph(); manifest = null; ui.stock.replaceChildren(); ui.stock.disabled = true;
+    showDailyAnalysis();
     ui.coverage.textContent = ''; ui.sources.replaceChildren(); message('正在載入股票索引…');
     try {
       const result = U.manifest(await fetchJSON('data/manifest.json', req));
       if (req.id !== requestID) return;
       manifest = result;
+      showDailyAnalysis(result.daily_analysis);
       const counts = U.counts(result.stocks), previous = ui.universe.value; ui.universe.replaceChildren();
       for (const [value,label] of Object.entries(U.MODES)) { const option = element('option', `${label}（${counts[value]}）`, ui.universe); option.value = value; }
       ui.universe.value = Object.hasOwn(U.MODES, previous) ? previous : 'all';
