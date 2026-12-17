@@ -13,8 +13,36 @@
 
 提供機關為金融監督管理委員會證券期貨局。兩份目錄均明列
 [政府資料開放授權條款第 1 版](https://data.gov.tw/license)，保留提供者、顯名聲明、
-目錄、資源及授權連結。兩項 registry 均停用下載，使用 `offline_saved_receipt_only`。
+目錄、資源及授權連結。兩項 registry 均停用一般下載器，使用 `offline_saved_receipt_only`。
 數值六欄只隨 CSV 保存，不匯入事實表、文章、摘要或模型，不對 EPS、金額作推論。
+
+## 手動取得兩市原件
+
+```bash
+uv run --locked python -m local.crawl_financial --datasets 20756 20757
+```
+
+[手動爬蟲](FINANCIAL_CRAWLER.md) 僅取得上述兩個目錄各自指定的 CSV。
+打開指令列出的 `report.json`，逐份檢查 `status`。每份成功報告的 `period_end` 是季末，
+`report_date` 是出表日，`rows` 是公司列數，`industries` 是去除首尾空白後的相異分類數。
+兩市各自核對期別與出表日，不要求同步。混合行情取件時 `--trade-date` 只核行情等日檔，
+無法用來指定季度或補抓歷史。下載不會直接更新研究庫。
+
+將 Bash 變數 `batch` 設為此次報告的父目錄。以下示範匯入已確認 `saved` 的上市原件。
+
+```bash
+uv run --locked python -m local.industry_import --dataset 20756 \
+  --manifest "$batch/20756/manifest.json" --output "$batch/$(basename "$batch")-20756.json"
+```
+
+上櫃須將三處編號改為 20757。跨批次一併備份時，請將每份原件和同目錄收據
+完整複製到各自名稱唯一的目錄，再分別傳給 `--raw`。保留原始檔名和內容。
+
+2026-12-17 在 WSL2 取得兩市 2026 年第三季季表。與 12 月 14 日的原件相比，
+出表日及雜湊改變，上市 1,088 家、上櫃 900 家的代號、公司全名、分類及列號均不變。
+兩市各分類抽一家公司，共 60 家，分庫驗證原觀察、新觀察、重送及早截止，
+圖譜的來源雜湊與對應原件相符。兩份封存還原各 158 檔、142 檔，八版稽核通過。
+相同季度的兩次出表仍缺另季資料、同期獨立對照與正式修訂通知。
 
 ## 操作
 

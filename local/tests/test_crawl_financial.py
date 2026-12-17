@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from local.crawl_financial import main
 from local.offline_receipt import read_receipt, verified_capture
 from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
+from local.tests.test_industry_import import ROW as INDUSTRY_ROW, industry_csv
 
 LISTED = '日期,證券代號,證券名稱,收盤價,殖利率(%),股利年度,本益比,股價淨值比,財報年/季\n'
 ROW = '20200102,1000,測試,10,2,108,4,1,108Q3\n'
@@ -26,6 +27,8 @@ MARGIN = ('股票代號,股票名稱,融資買進,融資賣出,融資現金償�
           '融券買進,融券賣出,融券現券償還,融券前日餘額,融券今日餘額,融券限額,資券互抵,註記\n')
 MARGIN_ROW = '1000,測試,10,3,2,20,25,80,1,5,2,10,12,80,,\n'
 DISPOSITION = 'attachment; filename="MI_MARGN_ALL_20200102.csv"'
+
+SECOND_INDUSTRY_ROW = [*INDUSTRY_ROW[:3], '2000', '乙公司', *INDUSTRY_ROW[5:]]
 
 
 class CrawlTests(unittest.TestCase):
@@ -478,3 +481,63 @@ class CrawlTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_bytes()), [dict(id=18415, status='failed', reason='invalid_csv')])
         self.assertFalse(list(self.root.rglob('manifest.json')))
         self.assertFalse(list(self.root.rglob('*.response')))
+
+    def test_industry_capture_replays_classifications_without_financial_metrics(self):
+        from local.industry_import import main as import_industry
+        raw = industry_csv(INDUSTRY_ROW, SECOND_INDUSTRY_ROW)
+        self.reply(raw)
+        self.assertEqual(self.crawl('20756'), 0)
+        path, = self.root.glob('*/20756/manifest.json')
+        self.assertEqual((path.parent/'20756.response').read_bytes(), raw.encode('utf-8-sig'))
+        receipt, = json.loads(path.read_bytes())
+        self.assertEqual(receipt['url'], 'https://mopsfin.twse.com.tw/opendata/t187ap14_L.csv')
+        report, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual((report['rows'], report['industries'], report['report_date'], report['period_end']),
+                         (2, 1, '2020-10-14', '2020-09-30'))
+        self.assertEqual(set(report), {'id', 'status', 'attribution', 'license_url',
+                                       'rows', 'industries', 'report_date', 'period_end'})
+        output = self.root/'industry.json'
+        import_industry(['--dataset', '20756', '--manifest', str(path), '--output', str(output)])
+        payload = json.loads(output.read_bytes())
+        self.assertEqual([d['industry'] for d in payload['documents']], ['服務,合成'] * 2)
+        self.assertEqual(payload['financial_metrics'], [])
+
+    def test_industry_quarters_do_not_share_periods_or_set_the_trade_date(self):
+        row = ['1090715', '109', '2', '3000', '丙公司', '分類', *INDUSTRY_ROW[6:]]
+        self.reply_batch({
+            't187ap14_L.csv': self.responder(industry_csv(INDUSTRY_ROW)),
+            't187ap14_O.csv': self.responder(industry_csv(row, [*row[:3], '4000', '丁公司', '其他', *row[6:]])),
+            'BWIBBU_d': self.responder(LISTED + ROW),
+        })
+        self.assertEqual(self.crawl('20756', '20757', '11764', '--trade-date', '2020-01-02'), 0)
+        path, = self.root.glob('*/20757/manifest.json')
+        receipt, body = read_receipt(path, 20757)
+        verified_capture('tpex-industry-20757', 20757, receipt, body)
+        listed, otc, valuation = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual((listed['period_end'], otc['period_end']), ('2020-09-30', '2020-06-30'))
+        self.assertEqual((otc['industries'], otc['report_date']), (2, '2020-07-15'))
+        self.assertNotIn('trade_date', otc)
+        self.assertEqual(valuation['trade_date'], '2020-01-02')
+
+    def test_industry_rejection_preserves_only_the_valid_market(self):
+        row = INDUSTRY_ROW
+        other = SECOND_INDUSTRY_ROW
+        for body in (industry_csv(), industry_csv(row).replace('季別', '月份'),
+                     industry_csv(row[:-1]), industry_csv(row, row), industry_csv([*row[:5], '', *row[6:]]),
+                     industry_csv(row, ['1091015', *other[1:]]),
+                     industry_csv(row, [*other[:2], '2', *other[3:]]),
+                     industry_csv(['1090901', *row[1:]]), industry_csv(['8991015', *row[1:]])):
+            with self.subTest(body=body):
+                self.reply_batch({
+                    't187ap14_L.csv': self.responder(body),
+                    't187ap14_O.csv': self.responder(industry_csv(other)),
+                })
+                previous = set(self.root.glob('*/report.json'))
+                self.assertEqual(self.crawl('20756', '20757'), 2)
+                path, = set(self.root.glob('*/report.json')) - previous
+                failed, saved = json.loads(path.read_bytes())
+                self.assertEqual(failed, dict(id=20756, status='failed', reason='invalid_csv'))
+                self.assertEqual(saved['status'], 'saved')
+                self.assertTrue((path.parent/'20757/manifest.json').is_file())
+                self.assertFalse((path.parent/'20756/manifest.json').exists())
+                self.assertFalse((path.parent/'20756/20756.response').exists())
