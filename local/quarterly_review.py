@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 from .dates import timestamp
 from .quarterly_sources import MOPS
 
+TWD_AMOUNT_SCALES = {'TWD': 1, 'TWD_thousands': 1000, 'TWD_millions': 1000000}
+
 
 def exact_value(value):
     if not isinstance(value, str) or len(value) > 64 or not re.fullmatch(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)', value):
@@ -56,8 +58,7 @@ def reviewed_fields(source, row, item, reviewed):
     bases = MOPS[source['source_id']].review_bases
     if item['statement_scope'] not in ('consolidated', 'separate') or item['report_basis'] not in bases:
         raise ValueError('unsupported reviewed quarterly statement scope or basis')
-    scales = ({'TWD_per_share': 1} if row['measure'] == 'per_share' else
-              {'TWD': 1, 'TWD_thousands': 1000, 'TWD_millions': 1000000})
+    scales = {'TWD_per_share': 1} if row['measure'] == 'per_share' else TWD_AMOUNT_SCALES
     if item['raw_unit'] not in scales or item['reference_unit'] not in scales:
         raise ValueError('reviewed unit is incompatible with source field measure')
     actual = exact_value(row['raw_value'].replace(',', '')) * scales[item['raw_unit']]

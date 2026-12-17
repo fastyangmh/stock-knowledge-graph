@@ -15,6 +15,9 @@ METRICS = ('operating_cash_flow', 'investing_cash_flow', 'financing_cash_flow',
            'opening_cash_equivalents', 'closing_cash_equivalents', 'net_change_cash_equivalents')
 
 
+BALANCE_DATE_FIELDS = {'opening_cash_equivalents': 'period_start', 'closing_cash_equivalents': 'period_end'}
+
+
 class Filing(NamedTuple):
     issuer: str
     market: str
@@ -39,6 +42,28 @@ FILINGS = {
 }
 
 
+def note_source_id(symbol, end):
+    return f'{CASHFLOW_PREFIX}{symbol}_{end}'
+
+
+def report_basis(metric):
+    return 'point_in_time' if metric in BALANCE_DATE_FIELDS else 'cumulative'
+
+
+def note_period(end):
+    return dict(period_start=end[:4] + '-01-01', period_end=end, unit='TWD_thousands',
+                statement_scope='consolidated')
+
+
+def matches_note_period(row):
+    """Check the supported filing and reporting definition, without verifying provenance."""
+    end = row['period_end']
+    symbol = row['stock_id'].removeprefix('TW:')
+    return ((symbol, end) in FILINGS and row['source_id'] == note_source_id(symbol, end)
+            and row['period_type'] == 'quarter'
+            and all(row[key] == value for key, value in note_period(end).items()))
+
+
 def amount(raw):
     if not isinstance(raw, str) or not 0 < len(raw) <= 32:
         raise ValueError('expected reported amount or missing marker')
@@ -53,11 +78,10 @@ def amount(raw):
     return value
 
 
-def validate_editions(editions, start, end, filing, observed):
+def validate_editions(editions, period, filing, observed):
     if not isinstance(editions, list) or len(editions) != 2:
         raise ValueError('expected primary and translation notes')
-    context = dict(period_start=start, period_end=end, unit='TWD_thousands',
-                   statement_scope='consolidated', report_basis='cumulative')
+    context = dict(period, report_basis='cumulative')
     concise = filing.cross_check == 'same_issuer_concise'
     reference_context = dict(context, statement_scope='not_stated') if concise else context
     for edition, url, expected in zip(editions, (filing.primary_url, filing.reference_url),
@@ -102,9 +126,8 @@ def normalize(body, checksum):
         raise ValueError('unreviewed issuer or reporting period')
     observed = analysis_cutoff(notes['observed_at'])
     time = observed.isoformat()
-    start = end[:4] + '-01-01'
     stock = 'TW:' + symbol
-    sid = f'{CASHFLOW_PREFIX}{symbol}_{end}'
+    sid = note_source_id(symbol, end)
     source = dict(provider=filing.issuer, source_id=sid, market=filing.market, sector='general', statement='cashflow',
                   url=filing.primary_url, reference_url=filing.reference_url, license_url=RIGHTS_URL,
                   license_type='issuer_reserved_rights_private_viewing_notes',
@@ -114,8 +137,8 @@ def normalize(body, checksum):
     rows = []
     missing = []
     editions = notes['editions']
-    validate_editions(editions, start, end, filing, observed)
-    balance_dates = {'opening_cash_equivalents': start, 'closing_cash_equivalents': end}
+    period = note_period(end)
+    validate_editions(editions, period, filing, observed)
     for metric in METRICS:
         primary, check = [edition['cells'][metric] for edition in editions]
         value = amount(primary['raw_value'])
@@ -126,15 +149,14 @@ def normalize(body, checksum):
         if value is None:
             missing.append(evidence)
             continue
-        instant = balance_dates.get(metric)
+        instant = period[BALANCE_DATE_FIELDS[metric]] if metric in BALANCE_DATE_FIELDS else None
         rows.append(dict(**evidence, value=value, note_sha256=checksum, source_id=sid, stock_id=stock,
-                         unit='TWD_thousands', currency='TWD', statement_scope='consolidated',
-                         normalization_version=CASHFLOW_VERSION, period_start=start, period_end=end,
-                         period_type='quarter', report_basis='point_in_time' if instant else 'cumulative',
+                         currency='TWD', normalization_version=CASHFLOW_VERSION, **period,
+                         period_type='quarter', report_basis=report_basis(metric),
                          instant_date=instant, available_at=time))
 
     by_metric = {r['metric']: r['value'] for r in rows}
-    if all(key in by_metric for key in (*balance_dates, 'net_change_cash_equivalents')):
+    if all(key in by_metric for key in (*BALANCE_DATE_FIELDS, 'net_change_cash_equivalents')):
         if (by_metric['opening_cash_equivalents'] + by_metric['net_change_cash_equivalents']
                 != by_metric['closing_cash_equivalents']):
             raise ValueError('cash-flow balances do not reconcile')

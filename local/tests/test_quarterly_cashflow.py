@@ -40,6 +40,58 @@ class CashflowTests(unittest.TestCase):
         main(['--notes', str(self.notes), '--sha256', hashlib.sha256(body).hexdigest(),
               '--output', str(self.output)])
 
+    def test_review_checks_note_definition_even_when_both_sources_agree(self):
+        from local.financial_review import review
+        self.normalize()
+        original = json.loads(self.output.read_bytes())
+        self.assertEqual(review(original, original, ['6488'])['counts'], {'equal': 5})
+        for fields in (dict(period_start='2025-07-01'), dict(period_type='month'),
+                       dict(statement_scope='separate'), dict(unit='TWD'), dict(period_end='2025-06-30')):
+            with self.subTest(fields=fields):
+                data = copy.deepcopy(original)
+                data['financial_metrics'][0].update(fields)
+                self.assertEqual(review(data, data, ['6488'])['counts'],
+                                 {'equal': 4, 'statement_definition_unverified': 1})
+
+    def test_review_rejects_missing_or_conflicting_row_version_in_note_snapshot(self):
+        from local.financial_review import review
+        self.normalize()
+        for version in (None, 'unrelated'):
+            with self.subTest(version=version):
+                data = json.loads(self.output.read_bytes())
+                row = data['financial_metrics'][0]
+                row['period_start'] = '2025-07-01'
+                if version is None:
+                    del row['normalization_version']
+                else:
+                    row['normalization_version'] = version
+                self.assertEqual(review(data, data, ['6488'])['counts'],
+                                 {'equal': 4, 'normalization_version_mismatch': 1})
+
+    def test_review_requires_explicit_comparison_version_for_reused_note_source(self):
+        from local.financial_review import review
+        self.normalize()
+        data = json.loads(self.output.read_bytes())
+        del data['metadata']['adapter_version']
+        row = data['financial_metrics'][0]
+        del row['normalization_version']
+        self.assertEqual(review(data, data, ['6488'])['counts'],
+                         {'equal': 4, 'normalization_version_mismatch': 1})
+        row['normalization_version'] = 'explicit-comparison-v1'
+        self.assertEqual(review(data, data, ['6488'])['counts'], {'equal': 5})
+
+    def test_review_checks_each_note_source_against_its_period(self):
+        from local.financial_review import review
+        self.normalize()
+        original = json.loads(self.output.read_bytes())
+        misplaced = copy.deepcopy(original)
+        for row in misplaced['sources'] + misplaced['documents'] + misplaced['financial_metrics']:
+            row['source_id'] = 'issuer_cashflow_notes_6488_2026-09-30'
+        for left, right in [(original, misplaced), (misplaced, original), (misplaced, misplaced)]:
+            with self.subTest(left=left is misplaced, right=right is misplaced):
+                self.assertEqual(review(left, right, ['6488'])['counts'],
+                                 {'statement_definition_unverified': 5})
+
     def set_investing_flow(self, value):
         for edition in self.data['editions']:
             edition['cells']['investing_cash_flow']['raw_value'] = value
