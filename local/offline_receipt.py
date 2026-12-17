@@ -39,6 +39,12 @@ def verified_capture(source_id, catalog_id, manifest, body, *, expected_format='
             or source.get('license_reviewed') is not True or source.get('format') != expected_format
             or source.get('dataset_url') != f'https://data.gov.tw/dataset/{catalog_id}'):
         raise ValueError('dataset lacks offline review')
+    return source, verified_entry(source, catalog_id, manifest, body, expected_format=expected_format)
+
+
+def verified_entry(source, catalog_id, manifest, body, *, expected_format='csv', alternate_urls=()):
+    """Check one receipt against a resource selected by the caller's fixed registry."""
+    from .research_history import strict_json_value
     entries = strict_json_value(manifest, max_bytes=MAX_RECEIPT)
     if (not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict)
             or entries[0].keys() != FIELDS):
@@ -50,14 +56,15 @@ def verified_capture(source_id, catalog_id, manifest, body, *, expected_format='
             or (expected_format == 'xml' and mime.partition(';')[2].strip().lower() not in ('', 'charset=utf-8'))):
         raise ValueError(f'expected {expected_format.upper()} MIME type for {catalog_id}')
     if (type(entry['id']) is not int or entry['id'] != catalog_id or entry['catalog'] != source['dataset_url']
-            or entry['url'] != source['resource_url'] or entry['status'] != '200' or type(entry['exit']) is not int
+            or entry['url'] not in (source['resource_url'], *alternate_urls)
+            or entry['status'] != '200' or type(entry['exit']) is not int
             or entry['exit'] != 0 or entry['error'] != ''
             or timestamp(entry['started_at']) > analysis_cutoff(entry['received_at'])):
         raise ValueError(f'invalid acquisition receipt for {catalog_id}')
     if (not 0 < len(body) <= MAX_RESPONSE or type(entry['bytes']) is not int or len(body) != entry['bytes']
             or hashlib.sha256(body).hexdigest() != entry['sha256']):
         raise ValueError(f'{catalog_id} checksum or byte count mismatch')
-    return source, entry
+    return entry
 
 
 def csv_records(body, catalog_id):

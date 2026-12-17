@@ -109,3 +109,22 @@ test('alert evidence future timestamps are rejected',()=>{
 test('malformed graph alert extension cannot silently render',()=>{
   assert.throws(()=>U.graph({stock_id:'TW:1000',nodes:[{id:'a'}],edges:[],research_alerts:{}}));
 });
+
+test('daily analysis accepts only a valid day and two bounded, comparable distributions', () => {
+  const counts = {higher: 3, equal: 1, lower: 2, missing: 2};
+  const summary = {trade_date: '2020-01-02', twse: counts, tpex: counts};
+  const read = daily_analysis => U.manifest({stocks, daily_analysis});
+  assert.deepEqual(read(summary).daily_analysis, summary);
+  for (const value of [null, {...summary, path: 'secret'}, {...summary, trade_date: '2999-01-01'}, {...summary, trade_date: '2020-02-30'},
+    {...summary, trade_date: '0000-01-01'}, {...summary, twse: null}, {twse: counts},
+    ...[{higher: 0, equal: 0, lower: 0}, {extra: 2}, {higher: true}, {lower: 0.5},
+      {equal: -1}, {missing: 10000}].map(change => ({...summary, tpex: {...counts, ...change}}))]) {
+    assert.throws(() => read(value), /盤後分析/);
+  }
+});
+
+test('daily percentages round half up without including missing quotes', () => {
+  const counts = {higher: 7, equal: 0, lower: 1993, missing: 1};
+  assert.deepEqual(U.dailyDistribution(counts),
+    {total: 2000, higher: '0.4%', equal: '0.0%', lower: '99.7%'});
+});

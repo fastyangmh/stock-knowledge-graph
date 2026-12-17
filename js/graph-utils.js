@@ -40,8 +40,31 @@
     try { const url = new URL(value); return url.username || url.password ? null : url.href; }
     catch (_) { return null; }
   }
+  function comparableTotal(counts) {
+    return counts.higher + counts.equal + counts.lower;
+  }
+  function dailyDistribution(counts) {
+    const total = comparableTotal(counts);
+    const percent = n => (Math.round(n * 1000 / total) / 10).toFixed(1) + '%';
+    return {total, higher: percent(counts.higher), equal: percent(counts.equal), lower: percent(counts.lower)};
+  }
+  function validateDailyAnalysis(summary) {
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Taipei'}).format(new Date());
+    if (!object(summary) || Object.keys(summary).length !== 3 ||
+        !day(summary.trade_date) || summary.trade_date.startsWith('0000') || summary.trade_date > today) {
+      throw new Error('盤後分析日期或欄位錯誤');
+    }
+    for (const counts of [summary.twse, summary.tpex]) {
+      if (!object(counts) || Object.keys(counts).length !== 4 ||
+          ![counts.higher, counts.equal, counts.lower, counts.missing].every(n => Number.isInteger(n) && n >= 0) ||
+          comparableTotal(counts) === 0 || comparableTotal(counts) + counts.missing > 10000) {
+        throw new Error('盤後分析筆數錯誤');
+      }
+    }
+  }
   function manifest(value) {
     if (!object(value) || !Array.isArray(value.stocks)) throw new Error('股票索引格式錯誤');
+    if (Object.hasOwn(value, 'daily_analysis')) validateDailyAnalysis(value.daily_analysis);
     const paths = new Set(), ids = new Set();
     for (const stock of value.stocks) {
       if (!object(stock) || typeof stock.label !== 'string' || !stock.label.trim()) throw new Error('股票名稱缺漏');
@@ -158,5 +181,5 @@
     const actual = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
     if (actual !== expected) throw new Error('圖譜與索引版本不一致，請重新載入');
   }
-  return Object.freeze({GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
+  return Object.freeze({GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, dailyDistribution, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
 });
