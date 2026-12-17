@@ -56,6 +56,10 @@ MOPS = {f'mops_{dataset}': source for dataset, source in SOURCES.items()}
 
 @cache
 def registered_dataset(sid):
+    return read_dataset(sid)
+
+
+def read_dataset(sid):
     # v1 uses one reviewed catalog and resource per dataset. Keep old URLs
     # versioned if a future resource moves.
     from .research_history import strict_json_value

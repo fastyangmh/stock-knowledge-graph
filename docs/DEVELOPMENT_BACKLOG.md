@@ -71,7 +71,7 @@
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照後，手動爬蟲共支援 30 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
+另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照及兩份新聞清單後，手動爬蟲共支援 32 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -127,7 +127,7 @@
 [M3-24 公司主檔與季報混庫](../.scratch/m3-evidence-sources/issues/24-company-identity.md) 已修正同市場較晚季報覆蓋主檔來源與產業碼。兩市 1,988 家核回全名及簡稱，兩檔抽樣十一版還原通過。
 [M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
 [M3-16 金管會新聞稿](../.scratch/m3-evidence-sources/issues/16-fsc-rss.md) 已驗私有 RSS 與雙來源重播，
-[M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗四批清單、混合截止及[舊清單首次晚到](NEWS_INDEX.md#舊清單首次晚到)。第三批兩筆差異在第四次同源 API 取樣時已可核回，第四批另差一筆。差異成因、獨立佐證和正式通知待驗。
+[M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗四批清單、混合截止及[舊清單首次晚到](NEWS_INDEX.md#舊清單首次晚到)。第三批兩筆差異在第四次同源 API 取樣時已可核回，第四批另差一筆。另驗[第五批手動新聞清單](NEWS_INDEX.md#第五批新聞清單驗收)，兩批同日重播十版還原成功。差異成因、獨立佐證和正式通知待驗。
 
 **工作：** 優先官方可用公告／合法RSS等介面；逐來源區分可存欄位、全文、摘要、Embedding及公開顯示的範圍。保留穩定ID、來源、時間、版本及多股票對應。
 

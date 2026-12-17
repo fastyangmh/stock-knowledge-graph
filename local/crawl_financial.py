@@ -1,4 +1,4 @@
-"""Manually capture reviewed financial CSVs for private offline use."""
+"""Manually capture reviewed financial datasets for private offline use."""
 import argparse
 import csv
 import hashlib
@@ -16,7 +16,7 @@ from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
 from . import (announcement_import, chip_import, dealer_summary, industry_import, institutional_import,
-               listed_margin, margin_import, tpex_rankings, tpex_short_sales)
+               listed_margin, margin_import, news_index, tpex_rankings, tpex_short_sales)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -24,7 +24,7 @@ from .official_adapter import csv_rows, number, report_date
 from .offline_receipt import MAX_RESPONSE, response_name, verified_capture
 from .quarterly_import import statement_rows
 from .quarterly_observations import period_end
-from .quarterly_sources import SOURCES, registered_dataset
+from .quarterly_sources import SOURCES, read_dataset
 from .research_history import canonical, validate_payload
 from .safety import guarded_private_path
 
@@ -70,9 +70,14 @@ class Resource:
     url: str
     reviewed_at: str = '2026-12-16'
     undated_report: Callable | None = None
+    format: str = 'csv'
 
 
 RESOURCES = {
+    6040: Resource(news_index.NEWS[6040], 'https://www.fsc.gov.tw/RSS/Messages?serno=201202290009&language=chinese',
+                   reviewed_at='2026-12-17', format='xml'),
+    11546: Resource(news_index.NEWS[11546], 'https://www.twse.com.tw/news/newsList?response=open_data',
+                    reviewed_at='2026-12-17'),
     **{n: Resource(f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
     20756: Resource('twse-industry-20756', 'https://mopsfin.twse.com.tw/opendata/t187ap14_L.csv', reviewed_at='2026-12-17'),
     20757: Resource('tpex-industry-20757', 'https://mopsfin.twse.com.tw/opendata/t187ap14_O.csv', reviewed_at='2026-12-17'),
@@ -103,12 +108,16 @@ RESOURCES = {
 
 def reviewed_source(dataset):
     resource = RESOURCES[dataset]
-    source = registered_dataset(resource.source_id)
+    # A previous batch's review must not authorize a new request.
+    source = read_dataset(resource.source_id)
+    if dataset in news_index.NEWS and (source.get('kind') != 'news_index'
+                                      or source.get('permitted_use') != 'private_metadata_index_only'):
+        raise ValueError('news index review required')
     if (source['resource_url'] != resource.url
             or source['dataset_url'] != f'https://data.gov.tw/dataset/{dataset}'
             or source.get('manual_capture_reviewed_at') != resource.reviewed_at
             or source.get('enabled') is not False or source.get('redistribution_reviewed') is not False
-            or source.get('license_reviewed') is not True or source.get('format') != 'csv'
+            or source.get('license_reviewed') is not True or source.get('format') != resource.format
             or source.get('usage') != 'offline_saved_receipt_only'
             or source.get('license_url') != 'https://data.gov.tw/license'
             or not source.get('provider') or not source.get('attribution')):
@@ -214,7 +223,8 @@ def validate_csv(dataset, body, received, expected):
 def capture(dataset, source, folder, expected):
     url = source['resource_url']
     request = Request(url, headers={'User-Agent': 'StockKnowledgeGraph/0.2 (private research)',
-                                    'Accept': 'text/csv, application/csv'})
+                                    'Accept': 'text/xml, application/xml' if source['format'] == 'xml'
+                                              else 'text/csv, application/csv'})
     started = datetime.now(timezone.utc)
     with build_opener(NoRedirect()).open(request, timeout=20) as response:
         body = capture_response(response, url, MAX_RESPONSE)
@@ -225,12 +235,16 @@ def capture(dataset, source, folder, expected):
                                status=str(body.metadata['http_status']), mime=body.metadata['content_type'],
                                exit=0, error='', bytes=len(body), sha256=hashlib.sha256(body).hexdigest())])
     try:
-        _, receipt = verified_capture(source['dataset_id'], dataset, manifest, body)
+        _, receipt = verified_capture(source['dataset_id'], dataset, manifest, body, expected_format=source['format'])
     except ValueError as exc:
         raise RejectedCapture('invalid_receipt') from exc
     try:
         undated_report = RESOURCES[dataset].undated_report
-        if dataset in industry_import.MARKETS:
+        if dataset in news_index.NEWS:
+            payload = news_index.project(manifest, body, dataset)
+            validate_payload(payload)
+            summary = dict(rows=len(payload['articles']))
+        elif dataset in industry_import.MARKETS:
             summary = industry_summary(dataset, manifest, body)
         elif dataset in announcement_import.MARKETS:
             summary = announcement_summary(dataset, manifest, body)
@@ -242,7 +256,7 @@ def capture(dataset, source, folder, expected):
     except RejectedCapture:
         raise
     except (ValueError, csv.Error) as exc:
-        raise RejectedCapture('invalid_csv') from exc
+        raise RejectedCapture(f"invalid_{source['format']}") from exc
     atomic_bytes(folder/response_name(dataset), body)
     atomic_bytes(folder/'manifest.json', manifest)
     return dict(id=dataset, status='saved', **summary,
