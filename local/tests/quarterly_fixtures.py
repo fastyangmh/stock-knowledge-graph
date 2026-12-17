@@ -42,3 +42,8 @@ def research(root, path, symbol, **options):
     report = run(path, [symbol], history_db=root/'ledger.db', output_root=runs,
                  max_information_nodes=0, **options)
     return audit_bundle(runs, report['run'])
+
+
+def stock_node(bundle, stock_id):
+    stock, = [n for n in bundle.graphs[stock_id]['nodes'] if n['type'] == 'stock']
+    return stock

@@ -13,14 +13,16 @@ import math
 import re
 import sqlite3
 from datetime import datetime, timezone
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from .quarterly_observations import check_same_observation, missing_cells, quarterly_receipt
+from .quarterly_observations import CASHFLOW_VERSION, check_same_observation, missing_cells, quarterly_receipt
 from .announcement_evidence import (ANNOUNCEMENT_SOURCES, AnnouncementObservations,
                                     announcement_receipt, announcement_records, document_rank, notice_identity)
 from .chip_evidence import CHIP_SOURCES, chip_receipt
 from .dates import iso_date, timestamp
-from .financial_definitions import COMPANY_SOURCES, MONTHLY_SOURCES, financial_definition, source_definitions
+from .financial_definitions import (COMPANY_SOURCE_BY_MARKET, COMPANY_SOURCES, MONTHLY_SOURCES,
+                                    financial_definition, source_definitions)
 from .industry_evidence import INDUSTRY_SOURCES, industry_receipt
 from .monthly_policy import has_monthly_source, validate_monthly_versions
 from .news_index import NewsIndexes, validate_news
@@ -182,21 +184,110 @@ def matches_reobserved_revision(payload, prior, prior_bytes):
     return canonical({**payload, "metadata": metadata}) == prior_bytes
 
 
+class StockObservationKey(NamedTuple):
+    stock_id: str
+    observed_at: datetime
+
+
+class StockIdentity(NamedTuple):
+    company_source: str | None
+    row: dict
+
+
+def stock_observations(payload, observed, selected=None):
+    """A later revenue receipt delays batch visibility, not the company observation."""
+    metadata = payload['metadata']
+    quarterly_company_source = None
+    if metadata.get('adapter_version') in ('mops-quarterly-v1', CASHFLOW_VERSION):
+        if any(set(row) != STOCK_FIELDS for row in payload['stocks']):
+            raise ValueError('invalid quarterly stock identity')
+        source, = payload['sources']
+        quarterly_company_source = COMPANY_SOURCE_BY_MARKET[source['market'].lower()]
+    times = {}
+    for receipt in metadata.get('source_snapshots', []):
+        sid = receipt.get('dataset_id')
+        if sid in COMPANY_SOURCES:
+            if not receipt.get('retrieved_at'):
+                raise ValueError('missing company receipt time')
+            at = timestamp(receipt['retrieved_at'])
+            if at > observed or sid in times:
+                raise ValueError('invalid company receipt time')
+            times[sid] = at
+    if 'source_snapshots' in metadata:
+        declared = {s['source_id'] for s in payload.get('sources', []) if s['source_id'] in COMPANY_SOURCES}
+        if times.keys() != declared:
+            raise ValueError('company receipt sources differ from declared company sources')
+    for row in payload['stocks']:
+        key = row['stock_id']
+        sid = row.get('source_id')
+        if sid in FALLBACK_SOURCES or (selected is not None and key not in selected):
+            continue
+        company = sid if sid in COMPANY_SOURCES else quarterly_company_source
+        yield StockObservationKey(key, times.get(sid, observed)), StockIdentity(company, row)
+
+
+def tied_stock(first, second):
+    """The same TW ticker can occur on different exchanges."""
+    source, row = first
+    other, candidate = second
+    if source and other and source != other:
+        raise ValueError('conflicting same-time revision of stock exchange')
+    return StockIdentity(source or other, compatible_stock(row, candidate))
+
+
+def check_stock_observations(incoming, prior, observed, *, check_batch):
+    """Check source ties. Monthly batches also check stock rows in check_monthly_observation."""
+    batch = {}
+    if check_batch:
+        batch = {key.stock_id: item for key, item in incoming.items()}
+    for key, previous in stock_observations(prior, observed):
+        current = incoming.get(key)
+        if current and (previous.company_source or current.company_source):
+            tied_stock(current, previous)
+        other = batch.get(key.stock_id)
+        if other and (previous.company_source or other.company_source):
+            compatible_stock(other.row, previous.row)
+
+
+STOCK_FIELDS = {'stock_id', 'ticker', 'market', 'name'}
+
+
+def matches_company(compact, company):
+    return (set(compact) == STOCK_FIELDS and company.get('source_id') in COMPANY_SOURCES
+            and all(company.get(k) == v for k, v in compact.items()))
+
+
+def preferred_stocks(observations, company_batches):
+    """Combine ties first, then keep the master across same-exchange filings."""
+    chosen = {}
+    for key, at in sorted(observations):
+        source, row = observations[key, at]
+        # At a batch tie, keep() already established that the compact
+        # row agrees with the master. Do not promote it a second time.
+        if source is None and (key, at) in company_batches:
+            continue
+        prior = chosen.get(key)
+        if prior and 'source_id' not in row:
+            if source and prior.get('source_id') == source:
+                continue
+            if source is None and matches_company(row, prior):
+                continue
+        chosen[key] = row
+    return chosen
+
+
 def compatible_stock(first, second):
     """Choose provenance only after stock identity agrees at a tied observation."""
     if canonical(first) == canonical(second):
         return first
-    identity = {'stock_id', 'ticker', 'market', 'name'}
     if (first.get('source_id') in FALLBACK_SOURCES and second.get('source_id') in FALLBACK_SOURCES
-            and first['source_id'] != second['source_id'] and all(first[k] == second[k] for k in identity)):
+            and first['source_id'] != second['source_id'] and all(first[k] == second[k] for k in STOCK_FIELDS)):
         return min((first, second), key=lambda row: row['source_id'])
     if (first.get('source_id') in ANNOUNCEMENT_SOURCES and first['source_id'] == second.get('source_id')
-            and first['raw_sha256'] == second['raw_sha256'] and all(first[k] == second[k] for k in identity)):
+            and first['raw_sha256'] == second['raw_sha256'] and all(first[k] == second[k] for k in STOCK_FIELDS)):
         return min((first, second), key=lambda row: (row['row_number'], row['source_column']))
     compact, company = sorted((first, second), key=len)
-    if (set(compact) == identity
-            and company.get('source_id') in COMPANY_SOURCES
-            and all(company.get(k) == v for k, v in compact.items())):
+    if matches_company(compact, company):
         return company
     raise ValueError('conflicting same-time revision of stock identity')
 
@@ -328,8 +419,12 @@ def record_snapshot_with_news_hashes(conn, payload, *, enable_source_revisions=F
         is_news = news.check(payload, checksum, quality['observed_at'])
         has_stock_history = False
         has_monthly = has_monthly_source(payload)
-        origins = {}
+        incoming_stocks, origins = {}, {}
         if target is None:
+            # New rows must not hide a conflict behind an early cutoff. For
+            # exact redelivery, replay checks only the visible legacy rows.
+            if not conn.execute("SELECT 1 FROM research_snapshots WHERE sha256=?", (checksum,)).fetchone():
+                incoming_stocks = dict(stock_observations(payload, timestamp(quality['observed_at'])))
             check_financial_origins(origins, payload, collect=True)
         prior_rows = conn.execute("SELECT sha256,observed_at,recorded_at,payload_json FROM research_snapshots "
                                   "ORDER BY observed_at,recorded_at,sha256")
@@ -351,10 +446,10 @@ def record_snapshot_with_news_hashes(conn, payload, *, enable_source_revisions=F
                 if (prior_receipt and receipt[0][0] in FALLBACK_SOURCES
                         and prior_receipt[0][0] in FALLBACK_SOURCES
                         and 'source_revision' not in prior and target is None):
-                    identities = {row['stock_id']: row for row in prior['stocks']}
+                    prior_fallback_stocks = {row['stock_id']: row for row in prior['stocks']}
                     for stock in payload['stocks']:
-                        if stock['stock_id'] in identities:
-                            compatible_stock(stock, identities[stock['stock_id']])
+                        if stock['stock_id'] in prior_fallback_stocks:
+                            compatible_stock(stock, prior_fallback_stocks[stock['stock_id']])
             if postings and announcement_records(prior):
                 postings.check(prior)
             if migrating or target or checksum == sha:
@@ -379,6 +474,9 @@ def record_snapshot_with_news_hashes(conn, payload, *, enable_source_revisions=F
                 if origins and (includes_monthly or mixed_versions):
                     check_financial_origins(origins, prior)
                 same_batch_time = observed == quality['observed_at']
+                if incoming_stocks:
+                    check_stock_observations(incoming_stocks, prior, timestamp(observed),
+                                             check_batch=same_batch_time and not includes_monthly)
                 if (includes_monthly and same_batch_time) or (has_monthly and prior_monthly):
                     if incoming is None:
                         incoming = dict(monthly_observation_keys(payload))
@@ -428,6 +526,7 @@ notices control corrections, withdrawals and republications of managed records.
     read_bytes = 0
     selected = {group: {} for group in GROUPS}
     ranks, warnings = {}, set()
+    identities, company_batches = {}, set()
     raw_receipts = {}
     news = NewsIndexes()
     announcements = AnnouncementObservations()
@@ -507,10 +606,15 @@ notices control corrections, withdrawals and republications of managed records.
         warnings.update(quality["warnings"])
         for source in payload.get("sources", []):
             keep("sources", source["source_id"], source, observed)
-        for stock in payload["stocks"]:
-            if stock["stock_id"] in relevant:
-                # Daily reports only supply fallback identities.
-                keep("stocks", stock["stock_id"], stock, (stock.get('source_id') not in FALLBACK_SOURCES, observed))
+        for stock in payload['stocks']:
+            key = stock['stock_id']
+            if key in relevant:
+                # Preserve batch conflicts and the existing fallback order.
+                keep('stocks', key, stock, (stock.get('source_id') not in FALLBACK_SOURCES, observed))
+                if stock.get('source_id') in COMPANY_SOURCES:
+                    company_batches.add((key, observed))
+        for key, candidate in stock_observations(payload, observed, relevant):
+            identities[key] = tied_stock(identities[key], candidate) if key in identities else candidate
         locators = announcement_records(payload)
         for doc in payload.get("documents", []):
             locator = locators.get(doc["document_id"])
@@ -572,6 +676,7 @@ notices control corrections, withdrawals and republications of managed records.
         if snapshot['sha256'] in used_ids:
             used_ids.add(snapshot['revision_payload']['source_revision']['target_snapshot_sha256'])
     used = [snapshot for sha, snapshot in candidates.items() if sha in used_ids]
+    selected['stocks'].update(preferred_stocks(identities, company_batches))
     if set(selected["stocks"]) != stock_ids:
         raise ValueError("no as-recorded stock coverage for: " + ",".join(sorted(stock_ids-set(selected["stocks"]))))
     selected["documents"] = {key: doc for key, doc in selected["documents"].items() if doc["stock_ids"]}
