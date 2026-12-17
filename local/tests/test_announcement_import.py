@@ -17,6 +17,12 @@ ROW = ['1090103', '1090102', '70501', '1000', '甲公司', '<img src=x>合成公
 RECEIVED = '2020-01-03T01:00:00+00:00'
 
 
+def announcement_csv(*rows, header=FIELDS):
+    stream = io.StringIO(newline='')
+    csv.writer(stream).writerows([header, *rows])
+    return stream.getvalue()
+
+
 class AnnouncementTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -30,9 +36,7 @@ class AnnouncementTests(unittest.TestCase):
         self.dataset = 18418
 
     def capture(self, rows, header=FIELDS, received=RECEIVED):
-        data = io.StringIO(newline='')
-        csv.writer(data).writerows([header, *rows])
-        body = data.getvalue().encode('utf-8-sig')
+        body = announcement_csv(*rows, header=header).encode('utf-8-sig')
         sha = hashlib.sha256(body).hexdigest()
         filename = 't187ap04_' + ('O' if self.dataset == 18418 else 'L') + '.csv'
         (self.raw/f'{self.dataset}.response').write_bytes(body)

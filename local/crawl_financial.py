@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
-from . import chip_import, dealer_summary, institutional_import, listed_margin, margin_import, tpex_rankings
+from . import (announcement_import, chip_import, dealer_summary, institutional_import, listed_margin,
+               margin_import, tpex_rankings)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -24,7 +25,7 @@ from .offline_receipt import MAX_RESPONSE, response_name, verified_capture
 from .quarterly_import import statement_rows
 from .quarterly_observations import period_end
 from .quarterly_sources import SOURCES, registered_dataset
-from .research_history import canonical
+from .research_history import canonical, validate_payload
 from .safety import guarded_private_path
 
 VALUATIONS = {
@@ -67,6 +68,8 @@ class Resource:
 
 RESOURCES = {
     **{n: Resource(f'mops_{n}', statement_url(spec)) for n, spec in SOURCES.items()},
+    18415: Resource('twse-mops-18415', 'https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv', reviewed_at='2026-12-17'),
+    18418: Resource('tpex-mops-18418', 'https://mopsfin.twse.com.tw/opendata/t187ap04_O.csv', reviewed_at='2026-12-17'),
     11680: Resource('twse_margin_11680',
                     'https://www.twse.com.tw/exchangeReport/MI_MARGN?response=open_data&selectType=ALL',
                     reviewed_at='2026-12-17', undated_report=listed_margin_report),
@@ -161,6 +164,17 @@ def chip_summary(report, body):
     return dict(rows=count, trade_date=item.day.isoformat())
 
 
+def announcement_summary(dataset, manifest, body):
+    payload = announcement_import.project(manifest, body, dataset, record=None)
+    validate_payload(payload)
+    documents = payload['documents']
+    dates = {doc['source_report_date'] for doc in documents}
+    if len(dates) != 1:
+        raise ValueError('mixed announcement report dates')
+    day, = dates
+    return dict(rows=payload['metadata']['raw_row_count'], announcements=len(documents), report_date=day)
+
+
 def validate_csv(dataset, body, received, expected):
     if dataset in RANKINGS:
         summary = RANKINGS[dataset](body)
@@ -196,7 +210,9 @@ def capture(dataset, source, folder, expected):
         raise RejectedCapture('invalid_receipt') from exc
     try:
         undated_report = RESOURCES[dataset].undated_report
-        if undated_report is not None:
+        if dataset in announcement_import.MARKETS:
+            summary = announcement_summary(dataset, manifest, body)
+        elif undated_report is not None:
             summary = undated_report(body, headers, received)
             summary['sha256'] = receipt['sha256']
         else:

@@ -71,7 +71,7 @@
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-另驗上市資券、上櫃自營商彙總及兩份融資排行，手動爬蟲共支援 24 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
+另驗上市資券、上櫃自營商彙總、兩份融資排行及兩市每日重大訊息，手動爬蟲共支援 26 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -120,7 +120,7 @@
 
 [M3-06 每日重大訊息](../.scratch/m3-evidence-sources/issues/06-announcements.md) 已驗兩市單日普通公告與上櫃局部獨立對照。
 [M3-13 晚到舊檔回歸](../.scratch/m3-evidence-sources/issues/13-backfill-regression.md) 已分開核對可重播內容與每次輸出的時間。
-[M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，另驗[兩家原名稱及三日同文公告](ANNOUNCEMENTS.md#更名前名稱與跨日同文公告)。發言內容、時間的獨立查驗及正式修訂仍待補。
+[M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，另驗[兩家原名稱及三日同文公告](ANNOUNCEMENTS.md#更名前名稱與跨日同文公告)。已驗[兩市公告手動取件](ANNOUNCEMENTS.md#手動取得兩市原件)及還原。發言內容、時間的獨立查驗及正式修訂仍待補。
 [M3-07 產業分類](../.scratch/m3-evidence-sources/issues/07-industry.md) 已驗兩市 2026 年第三季及同源對照，
 [M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 已核對主檔日期與集保月表，上市缺列十個代號均見於 2026 年 11 月 TDR 月表。季表收錄範圍、同期獨立分類、跨期與明示通知仍待核對。
 [M3-24 公司主檔與季報混庫](../.scratch/m3-evidence-sources/issues/24-company-identity.md) 已修正同市場較晚季報覆蓋主檔來源與產業碼。兩市 1,988 家核回全名及簡稱，兩檔抽樣十一版還原通過。

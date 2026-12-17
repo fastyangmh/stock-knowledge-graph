@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 
 from local.crawl_financial import main
 from local.offline_receipt import read_receipt, verified_capture
+from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
 
 LISTED = '日期,證券代號,證券名稱,收盤價,殖利率(%),股利年度,本益比,股價淨值比,財報年/季\n'
 ROW = '20200102,1000,測試,10,2,108,4,1,108Q3\n'
@@ -410,3 +411,70 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(failed, dict(id=20213, status='failed', reason='unexpected_trade_date'))
         self.assertTrue((path.parent/'20212/manifest.json').is_file())
         self.assertFalse((path.parent/'20213/manifest.json').exists())
+
+    def test_announcement_capture_replays_multiline_duplicates_without_following_links(self):
+        from local.announcement_import import main as import_announcement
+        row = [*ANNOUNCEMENT_ROW[:-1], ANNOUNCEMENT_ROW[-1] + ' https://example.invalid/post']
+        raw = announcement_csv(row, row)
+        self.reply(raw)
+        self.assertEqual(self.crawl('18415'), 0)
+        self.http.assert_called_once()
+        self.assertEqual(self.http.call_args.args[0].full_url, 'https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv')
+        path, = self.root.glob('*/18415/manifest.json')
+        self.assertEqual((path.parent/'18415.response').read_bytes(), raw.encode('utf-8-sig'))
+        report = path.parents[1]/'report.json'
+        result, = json.loads(report.read_bytes())
+        self.assertEqual((result['rows'], result['announcements'], result['report_date']), (2, 1, '2020-01-03'))
+        self.assertNotIn('trade_date', result)
+        self.assertNotIn(row[5], report.read_text())
+        self.assertNotIn('example.invalid', report.read_text())
+        output = self.root/'announcements.json'
+        import_announcement(['--manifest', str(path), '--dataset', '18415', '--output', str(output)])
+        payload = json.loads(output.read_bytes())
+        self.assertEqual(payload['documents'][0]['content'], row[-1])
+        self.assertEqual(payload['metadata']['records'][0]['csv_records'], [2, 3])
+
+    def test_otc_announcement_report_does_not_set_or_consume_a_trade_date(self):
+        self.reply_batch({
+            't187ap04_O.csv': self.responder(announcement_csv(ANNOUNCEMENT_ROW)),
+            'BWIBBU_d': self.responder(LISTED + ROW),
+        })
+        self.assertEqual(self.crawl('18418', '11764', '--trade-date', '2020-01-02'), 0)
+        path, = self.root.glob('*/report.json')
+        announcement, valuation = json.loads(path.read_bytes())
+        self.assertEqual(announcement['report_date'], '2020-01-03')
+        self.assertNotIn('trade_date', announcement)
+        self.assertEqual(valuation['trade_date'], '2020-01-02')
+        manifest, raw = read_receipt(path.parent/'18418/manifest.json', 18418)
+        _, entry = verified_capture('tpex-mops-18418', 18418, manifest, raw)
+        self.assertEqual(entry['url'], 'https://mopsfin.twse.com.tw/opendata/t187ap04_O.csv')
+
+    def test_conflicting_announcement_report_dates_keep_previous_capture(self):
+        row = ANNOUNCEMENT_ROW
+        self.reply_batch({
+            't187ap04_L.csv': self.responder(announcement_csv(row)),
+            't187ap04_O.csv': self.responder(announcement_csv(row, ['1090104', row[1], '90000', *row[3:]])),
+        })
+        self.assertEqual(self.crawl('18415', '18418'), 2)
+        report, = self.root.glob('*/report.json')
+        saved, failed = json.loads(report.read_bytes())
+        self.assertEqual(saved['status'], 'saved')
+        self.assertEqual(failed, dict(id=18418, status='failed', reason='invalid_csv'))
+        self.assertTrue((report.parent/'18415/manifest.json').is_file())
+        self.assertFalse((report.parent/'18418/manifest.json').exists())
+        self.assertFalse((report.parent/'18418/18418.response').exists())
+
+    def test_announcement_rejection_hides_text_and_issues_no_receipt(self):
+        row = ANNOUNCEMENT_ROW
+        for body in (announcement_csv(), announcement_csv(row).replace('發言日期', '日期'),
+                     announcement_csv(row[:-1]), announcement_csv(row, [*row[:-1], '內容衝突']),
+                     announcement_csv(['1090101', *row[1:]]),
+                     announcement_csv([*row[:2], '240000', *row[3:]]),
+                     announcement_csv(['8990101', '8990101', *row[2:]])):
+            with self.subTest(body=body):
+                self.reply(body)
+                self.assertEqual(self.crawl('18415'), 2)
+        for path in self.root.glob('*/report.json'):
+            self.assertEqual(json.loads(path.read_bytes()), [dict(id=18415, status='failed', reason='invalid_csv')])
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+        self.assertFalse(list(self.root.rglob('*.response')))
