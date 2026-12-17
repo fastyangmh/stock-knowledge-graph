@@ -184,19 +184,25 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             if not mapped["name"]:
                 raise ValueError("empty security name")
             record = {"market": source["market"], "symbol": symbol, "name": mapped["name"], "trade_date": expected_date}
-            for key in ("open", "high", "low", "close"):
-                record[key] = _number(mapped[key], missing=True)
+            prices = ("open", "high", "low", "close")
+            # Only 11371's all-missing row with three explicit zero totals was verified.
+            missing_tpex_prices = (
+                feed == "tpex" and all(mapped[key] == "----" for key in prices)
+                and all(mapped[key] == "0" for key in ("volume_shares", "turnover_raw", "trades"))
+            )
+            for key in prices:
+                record[key] = None if missing_tpex_prices else _number(mapped[key], missing=True)
             for key in ("volume_shares", "trades"):
                 record[key] = _number(mapped[key], integer=True)
             record["turnover_raw"] = _number(mapped["turnover_raw"])
             low, high = record["low"], record["high"]
-            for key in ("open", "high", "low", "close"):
+            for key in prices:
                 value = record[key]
                 if value is not None and ((low is not None and Decimal(value) < Decimal(low))
                                           or (high is not None and Decimal(value) > Decimal(high))):
                     raise ValueError("inconsistent OHLC range")
             record.update(price_basis="source_unadjusted", price_unit="source_reported", turnover_unit="source_reported",
-                          missing_price_fields=[key for key in ("open", "high", "low", "close") if record[key] is None])
+                          missing_price_fields=[key for key in prices if record[key] is None])
             if unit_review is not None:
                 record = apply_review(record, unit_review, source["source_id"], checksum, observed_at=observed_at)
             records[symbol] = record

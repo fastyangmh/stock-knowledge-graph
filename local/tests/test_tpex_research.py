@@ -58,13 +58,13 @@ class TPExResearchTests(unittest.TestCase):
             collect_main(['--registry', str(self.registry), '--output-dir', str(self.root/'official'),
                           '--symbols', '1000', '1001'])
 
-    def prepare(self):
+    def prepare(self, prices=PRICES):
         self.collect()
         with redirect_stdout(io.StringIO()):
             import_main(['--registry', str(self.registry), '--snapshot-dir', str(self.root/'official'),
                          '--symbols', '1000', '1001', '--as-of', DAY, '--output', str(self.root/'input.json')])
         with patch('local.market_prices.build_opener') as opener, redirect_stdout(io.StringIO()):
-            opener.return_value.open.return_value = Response(PRICES, FEEDS['tpex']['resource_url'], 'application/csv')
+            opener.return_value.open.return_value = Response(prices, FEEDS['tpex']['resource_url'], 'application/csv')
             prices_main(self.price_args)
         return run(self.root/'input.json', ['1000', '1001'], **self.options)
 
@@ -92,6 +92,19 @@ class TPExResearchTests(unittest.TestCase):
         audit, _ = catalog(self.root/'runs')
         self.assertTrue(audit['latest_valid'])
         self.assertEqual(audit['counts']['invalid'], 0)
+
+    def test_missing_tpex_quote_and_priced_stock_survive_research_replay(self):
+        raw = PRICES.replace(b'21.00,+,20.00,22.00,19.00,2000,42000,8', b'----, ,----,----,----,0,0,0')
+        result = self.prepare(raw)
+        saved = json.loads((self.root/'prices/latest-tpex.json').read_bytes())
+        self.assertEqual((self.root/'prices'/saved['snapshot_path']).read_bytes(), raw)
+        stocks = self.root/'runs'/result['run']/'data/stocks'
+        for symbol, close, shares in [('1000', '11.50', 1000), ('1001', None, 0)]:
+            graph = json.loads((stocks/symbol/'graph.json').read_bytes())
+            price, = [node for node in graph['nodes'] if node['type'] == 'market_price']
+            self.assertEqual((price['close'], price['volume_shares']), (close, shares))
+        audit, _ = catalog(self.root/'runs')
+        self.assertTrue(audit['latest_valid'])
 
     def test_bad_tpex_batches_keep_market_and_research_success(self):
         self.prepare()
