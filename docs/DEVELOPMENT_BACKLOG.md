@@ -122,6 +122,7 @@
 [M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，另驗[兩家原名稱及三日同文公告](ANNOUNCEMENTS.md#更名前名稱與跨日同文公告)。發言內容、時間的獨立查驗及正式修訂仍待補。
 [M3-07 產業分類](../.scratch/m3-evidence-sources/issues/07-industry.md) 已驗兩市 2026 年第三季及同源對照，
 [M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 已核對主檔日期與集保月表，上市缺列十個代號均見於 2026 年 11 月 TDR 月表。季表收錄範圍、同期獨立分類、跨期與明示通知仍待核對。
+[M3-24 公司主檔與季報混庫](../.scratch/m3-evidence-sources/issues/24-company-identity.md) 已修正同市場較晚季報覆蓋主檔來源與產業碼。兩市 1,988 家核回全名及簡稱，兩檔抽樣十一版還原通過。
 [M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
 [M3-16 金管會新聞稿](../.scratch/m3-evidence-sources/issues/16-fsc-rss.md) 已驗私有 RSS 與雙來源重播，
 [M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗三次收據、清單增減及混合截止。前次同源 API 四筆差異在第二次取得時消失，第三次另差兩筆。差異成因、獨立佐證和正式通知待驗。

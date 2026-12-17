@@ -25,7 +25,8 @@ def financial_definition(row):
     return result
 
 
-COMPANY_SOURCES = ('twse_companies', 'tpex_companies')
+COMPANY_SOURCE_BY_MARKET = {'twse': 'twse_companies', 'tpex': 'tpex_companies'}
+COMPANY_SOURCES = tuple(COMPANY_SOURCE_BY_MARKET.values())
 MONTHLY_SOURCES = ('twse_monthly_revenue', 'tpex_monthly_revenue')
 MONTHLY_VERSION = 'official-monthly-twd-v1'
 

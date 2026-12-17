@@ -11,7 +11,7 @@ from local.collect_official import download
 from local.official_import import main as import_main
 from local.research import run
 from local.bundle_audit import audit_bundle
-from local.tests.quarterly_fixtures import research
+from local.tests.quarterly_fixtures import research, stock_node
 from local.research_history import canonical
 from test_official_adapter import COMPANY, REVENUE, REGISTRY, WHEN
 
@@ -86,14 +86,209 @@ class FinancialUnitsTests(unittest.TestCase):
         self.proof.write_bytes(canonical(self.evidence))
         return self.normalize()
 
-    def normalize_quarter(self, observed='2020-11-10T06:00:00Z'):
+    def normalize_quarter(self, observed='2020-11-10T06:00:00Z', *, dataset=94831, name='測試公司'):
         from local.tests.quarterly_fixtures import normalize_csv, save_csv
         row = {'出表日期': '1091110', '年度': '109', '季別': '3', '公司代號': '2330',
-               '公司名稱': '測試公司', '資產總計': '80'}
-        save_csv(self.root, 94831, 't187ap07_L_ci.csv', row, observed=observed)
+               '公司名稱': name, '資產總計': '80'}
+        resource = {94831: 't187ap07_L_ci.csv', 91967: 't187ap07_O_ci.csv'}[dataset]
+        save_csv(self.root, dataset, resource, row, observed=observed)
         balance = self.root/'balance.json'
-        normalize_csv(self.root/'manifest.json', 94831, '2330', balance)
+        normalize_csv(self.root/'manifest.json', dataset, '2330', balance)
         return balance
+
+    def test_later_quarter_keeps_the_company_source_and_industry(self):
+        research(self.root, self.normalize(), '2330')
+        balance = self.normalize_quarter('2026-11-16T08:00:00Z')
+        combined = research(self.root, balance, '2330')
+        stock = stock_node(combined, 'TW:2330')
+        self.assertEqual((stock['label'], stock.get('industry'), stock.get('source_id')),
+                         ('測試公司', '24', 'twse_companies'))
+
+    def test_quarter_stock_cannot_add_provenance_to_displace_the_company(self):
+        research(self.root, self.normalize(), '2330')
+        quarter = self.normalize_quarter('2026-11-16T08:00:00Z', name='季報簡稱')
+        data = json.loads(quarter.read_bytes())
+        for extra in (dict(source_id=None), dict(source_id='mops_94831'), dict(industry='99')):
+            with self.subTest(extra=extra):
+                changed = copy.deepcopy(data)
+                changed['stocks'][0].update(extra)
+                self.assert_registration_rejected(changed, 'quarterly stock identity')
+        node = stock_node(research(self.root, quarter, '2330'), 'TW:2330')
+        self.assertEqual(node.get('source_id'), 'twse_companies')
+
+    def test_newer_company_observation_supersedes_the_old_master_before_a_quarter(self):
+        original = self.normalize(False)
+        research(self.root, original, '2330')
+        renamed = COMPANY.replace('測試公司,24'.encode(), '新版公司,25'.encode())
+        with patch('local.collect_official.fetch_csv', side_effect=[renamed, REVENUE]), \
+                patch('local.collect_official.now', return_value='2026-11-15T09:00:00Z'), \
+                patch('local.collect_official.time.sleep'):
+            download(REGISTRY, self.root/'updated')
+        path = self.root/'updated.json'
+        import_main(['--snapshot-dir', str(self.root/'updated'), '--symbols', '2330',
+                     '--as-of', '2026-11-15', '--output', str(path)])
+        research(self.root, path, '2330')
+        current = research(self.root, self.normalize_quarter('2026-11-16T08:00:00Z'), '2330')
+        stock = stock_node(current, 'TW:2330')
+        self.assertEqual((stock['label'], stock['industry']), ('新版公司', '25'))
+
+    def earlier_company_receipt(self):
+        path = self.root/'raw/retrieval_manifest.json'
+        manifest = json.loads(path.read_bytes())
+        company, = [r for r in manifest['datasets'] if r['dataset_id'] == 'twse_companies']
+        company['retrieved_at'] = '2026-11-15T07:59:00Z'
+        path.write_bytes(canonical(manifest))
+        return company['retrieved_at']
+
+    def both_orders(self, master, other, label='case'):
+        for first, second in ((master, other), (other, master)):
+            root = self.root/f'{label}-{first.stem}'
+            root.mkdir()
+            yield root, first, second, master
+
+    def plain_stock(self, name, observed):
+        path = self.root/'plain.json'
+        stock = dict(stock_id='TW:2330', market='TW', ticker='2330', name=name)
+        path.write_bytes(canonical(dict(stocks=[stock], sources=[], metadata=dict(observed_at=observed))))
+        return path
+
+    def standalone_company(self, master):
+        data = json.loads(master.read_bytes())
+        company = self.root/'company.json'
+        source, = [s for s in data['sources'] if s['source_id'] == 'twse_companies']
+        receipt, = [r for r in data['metadata']['source_snapshots'] if r['dataset_id'] == 'twse_companies']
+        company.write_bytes(canonical(dict(stocks=data['stocks'], sources=[source],
+                                           metadata=dict(observed_at=WHEN, source_snapshots=[receipt]))))
+        return company
+
+    def test_standalone_company_requires_matching_receipts_when_listed(self):
+        path = self.standalone_company(self.normalize())
+        data = json.loads(path.read_bytes())
+        receipt, = data['metadata']['source_snapshots']
+        other = dict(receipt, dataset_id='tpex_companies')
+        for receipts in ([], [other], [receipt, other], [dict(receipt, dataset_id='other')]):
+            with self.subTest(sources=[r['dataset_id'] for r in receipts]):
+                data['metadata']['source_snapshots'] = receipts
+                self.assert_registration_rejected(data, 'company receipt sources')
+
+    def test_company_receipt_needs_a_time_even_without_monthly_revenue(self):
+        path = self.standalone_company(self.normalize())
+        data = json.loads(path.read_bytes())
+        receipt, = data['metadata']['source_snapshots']
+        del receipt['retrieved_at']
+        self.assert_registration_rejected(data, 'company receipt time')
+        # Legacy direct normalization has no source receipts at all.
+        del data['metadata']['source_snapshots']
+        path.write_bytes(canonical(data))
+        stock = stock_node(research(self.root, path, '2330'), 'TW:2330')
+        self.assertEqual(stock['source_id'], 'twse_companies')
+
+    def test_matching_plain_stock_between_company_receipt_and_revenue_preserves_master(self):
+        self.earlier_company_receipt()
+        master = self.normalize()
+        plain = self.plain_stock('測試公司', '2026-11-15T07:59:30Z')
+        quarter = self.normalize_quarter('2026-11-16T08:00:00Z', name='季報簡稱')
+        for root, first, second, _ in self.both_orders(master, plain):
+            with self.subTest(order=root.name):
+                research(root, first, '2330')
+                research(root, second, '2330')
+                node = stock_node(research(root, quarter, '2330'), 'TW:2330')
+                self.assertEqual((node['label'], node.get('industry'), node.get('source_id')),
+                                 ('測試公司', '24', 'twse_companies'))
+
+    def tied_inputs(self):
+        for separate in (False, True):
+            stamp = self.earlier_company_receipt() if separate else WHEN
+            master = self.normalize()
+            quarter = self.normalize_quarter(stamp, dataset=91967).rename(self.root/f'quarter-{separate}.json')
+            yield from self.both_orders(master, quarter, f'quarter-{separate}')
+            if separate:
+                company = self.standalone_company(master)
+                yield from self.both_orders(company, quarter, 'standalone')
+                yield from self.both_orders(master, self.plain_stock('異名', stamp), 'plain')
+                yield from self.both_orders(company, self.plain_stock('異名', WHEN), 'batch')
+
+    def test_tied_plain_row_cannot_displace_company_before_a_later_quarter(self):
+        quarter = self.normalize_quarter('2026-11-16T08:00:00Z')
+        plain = self.plain_stock('測試公司', WHEN)
+        for separate in (False, True):
+            if separate:
+                self.earlier_company_receipt()
+            for root, first, second, _ in self.both_orders(self.normalize(), plain, f'plain-{separate}'):
+                with self.subTest(order=root.name):
+                    research(root, first, '2330')
+                    current = research(root, second, '2330')
+                    self.assertEqual(stock_node(current, 'TW:2330').get('source_id'), 'twse_companies')
+                    node = stock_node(research(root, quarter, '2330'), 'TW:2330')
+                    self.assertEqual(node.get('source_id'), 'twse_companies')
+
+    def test_company_receipt_before_another_market_quarter_and_later_revenue(self):
+        self.earlier_company_receipt()
+        master = self.normalize()
+        quarter = self.normalize_quarter('2026-11-15T07:59:30Z', dataset=91967, name='另一市場')
+        for root, first, second, _ in self.both_orders(master, quarter):
+            with self.subTest(order=root.name):
+                research(root, first, '2330')
+                node = stock_node(research(root, second, '2330'), 'TW:2330')
+                self.assertEqual((node['label'], node.get('source_id')), ('另一市場', None))
+
+    def test_tied_company_requires_consistent_identity_even_at_an_early_cutoff(self):
+        for root, first, second, _ in self.tied_inputs():
+            with self.subTest(order=root.name):
+                prior = research(root, first, '2330')
+                pointer = (root/'runs/latest.json').read_bytes()
+                with self.assertRaisesRegex(ValueError, 'conflicting same-time revision'):
+                    research(root, second, '2330', known_at=prior.report['known_at'])
+                self.assertEqual((root/'runs/latest.json').read_bytes(), pointer)
+                self.assertEqual(research(root, first, '2330').facts['facts'], prior.facts['facts'])
+
+    def test_legacy_tied_company_conflict_is_rejected_only_once_both_are_visible(self):
+        import sqlite3
+        from local.research_history import TABLE
+        # Older ledgers could register these two observations together.
+        from local.dates import timestamp
+        before, after = '2026-11-15T09:00:00Z', '2026-11-15T10:00:00Z'
+        for root, first, second, master in self.tied_inputs():
+            with self.subTest(order=root.name):
+                ledger = sqlite3.connect(root/'ledger.db')
+                self.addCleanup(ledger.close)
+                with ledger:
+                    ledger.execute(TABLE)
+                    for path, recorded in ((first, before), (second, after)):
+                        data = json.loads(path.read_bytes())
+                        raw = canonical(data)
+                        observed = timestamp(data['metadata']['observed_at']).isoformat(timespec='microseconds')
+                        ledger.execute('INSERT INTO research_snapshots VALUES(?,?,?,?)',
+                                       (hashlib.sha256(raw).hexdigest(), observed, recorded, raw.decode()))
+                for path in (first, second):
+                    prior = research(root, path, '2330', known_at=before)
+                    self.assertFalse(prior.report['registered_snapshot']['inserted'])
+                    stock = stock_node(prior, 'TW:2330')
+                    self.assertEqual(stock.get('source_id'), 'twse_companies' if first == master else None)
+                    with self.assertRaisesRegex(ValueError, 'conflicting same-time revision'):
+                        research(root, path, '2330', known_at=after)
+
+    def test_later_quarter_from_another_market_does_not_inherit_the_company(self):
+        research(self.root, self.normalize(), '2330')
+        path = self.normalize_quarter('2026-11-16T08:00:00Z', dataset=91967, name='另一市場')
+        current = research(self.root, path, '2330')
+        stock = stock_node(current, 'TW:2330')
+        self.assertEqual((stock['label'], stock.get('industry'), stock.get('source_id')),
+                         ('另一市場', None, None))
+
+    def test_late_company_registration_does_not_rewrite_the_quarter_only_cutoff(self):
+        balance = self.normalize_quarter('2026-11-16T08:00:00Z', name='季報簡稱')
+        first = research(self.root, balance, '2330')
+        current = research(self.root, self.normalize(), '2330')
+        stock = stock_node(current, 'TW:2330')
+        self.assertEqual((stock['label'], stock['industry'], stock['source_id']),
+                         ('測試公司', '24', 'twse_companies'))
+        self.assertEqual(len(current.facts['facts']), 4)
+        early = research(self.root, balance, '2330', known_at=first.report['known_at'])
+        self.assertEqual(early.facts, first.facts)
+        earlier = stock_node(early, 'TW:2330')
+        self.assertEqual(earlier['label'], '季報簡稱')
+        self.assertNotIn('source_id', earlier)
 
     def test_reviewed_monthly_and_quarterly_share_ledger_without_rebasing_monthly(self):
         monthly = self.normalize()

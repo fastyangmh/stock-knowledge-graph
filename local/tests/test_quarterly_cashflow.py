@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from local.bundle_audit import audit_bundle
-from local.tests.quarterly_fixtures import research
+from local.tests.quarterly_fixtures import research, stock_node
 
 
 class CashflowTests(unittest.TestCase):
@@ -46,6 +46,22 @@ class CashflowTests(unittest.TestCase):
 
     def research(self, **options):
         return research(self.root, self.output, '6488', **options)
+
+    def test_later_cashflow_notes_keep_the_tpex_company_identity(self):
+        company = self.root / 'master.json'
+        company.write_text(json.dumps(dict(
+            metadata=dict(observed_at='2025-11-17T01:00:00Z'),
+            sources=[dict(source_id='tpex_companies', provider='synthetic')],
+            stocks=[dict(stock_id='TW:6488', ticker='6488', market='TW', name='主檔簡稱',
+                         industry='24', source_id='tpex_companies')],
+        )))
+        research(self.root, company, '6488')
+        self.normalize()
+        current = self.research()
+        stock = stock_node(current, 'TW:6488')
+        self.assertEqual((stock['label'], stock['industry'], stock['source_id']),
+                         ('主檔簡稱', '24', 'tpex_companies'))
+        self.assertEqual(len(current.facts['facts']), 5)
 
     def test_signed_flows_and_balance_boundaries_survive_research_and_audit(self):
         self.normalize()
