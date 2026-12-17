@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr
+from datetime import date, timedelta
 from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,21 @@ from local.tpex_action_evidence import COLUMNS as ACTION_COLUMNS
 from local.offline_receipt import read_receipt, verified_capture
 from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
 from local.tests.test_industry_import import ROW as INDUSTRY_ROW, industry_csv
+
+TWSE_BLOCK_HEADER = '日期,交易別,類別,成交股數,成交股數占市場比重%,成交金額,成交金額占市場比重%\n'
+TWSE_BLOCKS = ('1090103,逐筆交易,單一證券,12,0.02,120,0.10\n'
+               '1090103,配對交易,股票組合,30,0.03,600,0.50\n'
+               '1090103,配對交易,單一證券,0,0,0,0\n'
+               '1090103,逐筆交易,股票組合,1,0,80,0.02\n')
+
+TPEX_BLOCK_HEADER = '成交日期,類別,成交筆數,成交股數,成交股數占全市場比重,成交金額,成交金額占全市場比重\n'
+TPEX_BLOCKS = ('1090103,逐筆交易-組合型,0,0,0,0,0\n'
+               '1090103,配對交易-組合型,5,40,1.2,100,0.25\n'
+               '1090103,逐筆交易-單一型,3,20,0.3,150,0.5\n'
+               '1090103,配對交易-單一型,1,10,0,50,0.2\n')
+
+BLOCK_CASES = [('11756', TWSE_BLOCK_HEADER, TWSE_BLOCKS), ('17265', TPEX_BLOCK_HEADER, TPEX_BLOCKS)]
+
 
 TWSE_ACTIVITY = '日期,成交股數,成交金額,成交筆數,發行量加權股價指數,漲跌點數\n'
 TWSE_TRADES = '1090103,10,100,2,100,0\n1090102,0,0,0,100,0\n'
@@ -87,6 +103,98 @@ class CrawlTests(unittest.TestCase):
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
+
+    def test_listed_blocks_group_by_date_and_locate_categories_without_inventing_counts(self):
+        earlier = TWSE_BLOCKS.replace('1090103', '1090102').replace(',30,0.03,600,', ',3,0.03,60,')
+        text = TWSE_BLOCK_HEADER + TWSE_BLOCKS + earlier
+        self.reply(text)
+        self.assertEqual(self.crawl('11756', '--trade-date', '2020-01-03'), 0)
+        path, = self.root.glob('*/11756/manifest.json')
+        manifest, body = read_receipt(path, 11756)
+        self.assertEqual(body, text.encode('utf-8-sig'))
+        source, _ = verified_capture('twse_block_11756', 11756, manifest, body)
+        result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(result['attribution'], source['attribution'])
+        self.assertEqual((result['trade_date'], result['rows']), ('2020-01-03', 8))
+        self.assertEqual(result['block_trades'], {
+            '2020-01-03': dict(shares='43', turnover_raw='800', records={
+                '逐筆交易/單一證券': 2, '配對交易/股票組合': 3, '配對交易/單一證券': 4, '逐筆交易/股票組合': 5}),
+            '2020-01-02': dict(shares='16', turnover_raw='260', records={
+                '逐筆交易/單一證券': 6, '配對交易/股票組合': 7, '配對交易/單一證券': 8, '逐筆交易/股票組合': 9})})
+
+    def test_otc_blocks_use_reported_counts_and_original_labels(self):
+        text = TPEX_BLOCK_HEADER + TPEX_BLOCKS
+        self.reply_batch({'daily_trade_sum': self.responder(text),
+                          'BFIAUU_d': self.responder(TWSE_BLOCK_HEADER + TWSE_BLOCKS)})
+        self.assertEqual(self.crawl('17265', '11756'), 0)
+        path, = self.root.glob('*/17265/manifest.json')
+        manifest, body = read_receipt(path, 17265)
+        self.assertEqual(body, text.encode('utf-8-sig'))
+        verified_capture('tpex_block_17265', 17265, manifest, body)
+        otc, listed = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(otc['trade_date'], listed['trade_date'])
+        self.assertEqual(otc['block_trades'], {
+            '2020-01-03': dict(shares='70', turnover_raw='300', trades='9', records={
+                '逐筆交易-組合型': 2, '配對交易-組合型': 3, '逐筆交易-單一型': 4, '配對交易-單一型': 5})})
+
+    def test_blocks_require_each_category_once_per_day_and_reject_incomplete_days(self):
+        for dataset, header, rows in BLOCK_CASES:
+            first, rest = rows.split('\n', 1)
+            for bad in ('', rest, rows + first + '\n', rows.replace('逐筆', '其他', 1),
+                        rows + rest.replace('1090103', '1090102'), rows.replace('1090103', '20200103'),
+                        rows.replace('1090103', '1090230'), rows.replace('1090103', '0000101'),
+                        rows.replace(',0,0,0,0\n', ',0,0,0\n'), rows + '\n'):
+                with self.subTest(dataset=dataset, bad=bad):
+                    self.reply(header + bad)
+                    self.assertEqual(self.crawl(dataset), 2)
+            self.reply(header.replace('股數', '張數') + rows)
+            self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.rglob('*.response')))
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_blocks_reject_bad_quantities_and_market_weights(self):
+        for dataset, header, rows in BLOCK_CASES:
+            first, rest = rows.split('\n', 1)
+            fields = first.split(',')
+            invalid = [(3, '-1'), (5, '+1'), (3, '1.0'), (5, '１'), (5, '1' * 21),
+                       (4, '0,2'), (4, 'NaN'), (4, ''), (6, '100.001'), (6, '1e2'), (6, '-1')]
+            if dataset == '17265':
+                invalid.append((2, '-1'))
+            for column, value in invalid:
+                with self.subTest(dataset=dataset, column=column, value=value):
+                    row = fields.copy()
+                    row[column] = value
+                    self.reply(header + ','.join(row) + '\n' + rest)
+                    self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.rglob('*.response')))
+
+    def test_blocks_bound_day_count_and_preserve_exact_large_totals(self):
+        rows = TWSE_BLOCKS.replace('12,0.02,120,', '12,100.00,' + '9' * 20 + ',')
+        year = ''.join(rows.replace('1090103', '109' + (date(2020, 1, 1) + timedelta(days=i)).strftime('%m%d'))
+                       for i in range(366))
+        self.reply(TWSE_BLOCK_HEADER + year)
+        self.assertEqual(self.crawl('11756'), 0)
+        path, = self.root.glob('*/report.json')
+        result, = json.loads(path.read_bytes())
+        self.assertEqual(len(result['block_trades']), 366)
+        self.assertEqual(result['block_trades']['2020-12-31']['turnover_raw'], str(100_000_000_000_000_000_679))
+        self.reply(TWSE_BLOCK_HEADER + year + rows.replace('1090103', '1100101'))
+        self.assertEqual(self.crawl('11756'), 2)
+        self.assertEqual(len(list(self.root.rglob('*.response'))), 1)
+
+    def test_blocks_reject_other_latest_day_and_future_day_without_losing_first_receipt(self):
+        self.reply_batch({'BFIAUU_d': self.responder(TWSE_BLOCK_HEADER + TWSE_BLOCKS),
+                          'daily_trade_sum': self.responder(TPEX_BLOCK_HEADER + TPEX_BLOCKS
+                                                            + TPEX_BLOCKS.replace('1090103', '1090106'))})
+        self.assertEqual(self.crawl('11756', '17265'), 2)
+        path, = self.root.glob('*/report.json')
+        listed, otc = json.loads(path.read_bytes())
+        self.assertEqual(listed['status'], 'saved')
+        self.assertEqual(otc, dict(id=17265, status='failed', reason='unexpected_trade_date'))
+        self.assertTrue((path.parent/'11756/manifest.json').is_file())
+        self.reply(TPEX_BLOCK_HEADER + TPEX_BLOCKS.replace('1090103', '9990103'))
+        self.assertEqual(self.crawl('17265'), 2)
+        self.assertFalse(list(self.root.glob('*/17265/*')))
 
     def test_twse_activity_lists_multiple_days_and_uses_latest_for_trade_date(self):
         self.reply(TWSE_ACTIVITY + TWSE_TRADES)
