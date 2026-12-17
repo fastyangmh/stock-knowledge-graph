@@ -1,4 +1,4 @@
-"""Exercise the manual CLI and saved receipts with synthetic CSVs."""
+"""Exercise the manual CLI and saved receipts with synthetic CSV and RSS feeds."""
 import csv
 import io
 import json
@@ -76,6 +76,109 @@ class CrawlTests(unittest.TestCase):
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
+
+    def read_news_capture(self, dataset, text, count):
+        from local.news_import import main as import_news
+        path, = self.root.glob(f'*/{dataset}/manifest.json')
+        self.assertEqual(read_receipt(path, dataset)[1], text.encode('utf-8-sig'))
+        output = self.root/'news.json'
+        import_news(['--dataset', str(dataset), '--manifest', str(path), '--output', str(output)])
+        index = json.loads(output.read_bytes())
+        self.assertEqual(index['documents'], [])
+        summary, = json.loads((path.parents[1]/'report.json').read_bytes())
+        source, = index['sources']
+        self.assertEqual(summary, dict(id=dataset, status='saved', rows=count,
+                                       attribution=source['attribution'], license_url=source['license_url']))
+        return index['articles']
+
+    def test_twse_news_capture_preserves_csv_for_offline_index_only(self):
+        from local.tests.test_news_index import A, B, HEADER, TITLE, ROW as news_row
+        stream = io.StringIO(newline='')
+        csv.writer(stream).writerows([HEADER, news_row, [TITLE, B, '1091105']])
+        self.reply(stream.getvalue())
+        self.assertEqual(self.crawl('11546'), 0)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self.http.call_args.args[0].full_url,
+                         'https://www.twse.com.tw/news/newsList?response=open_data')
+        entries = self.read_news_capture(11546, stream.getvalue(), 2)
+        self.assertEqual([entry['link'] for entry in entries], [A, B])
+
+    def test_fsc_news_capture_requests_only_xml_feed_and_keeps_description_out_of_report(self):
+        from local.tests.test_fsc_news import ARTICLE, RESOURCE, feed, item
+        xml = feed(item(description='<description>私有原件</description>')).decode()
+        self.reply(xml, mime='text/xml; charset=UTF-8')
+        self.assertEqual(self.crawl('6040'), 0)
+        self.assertEqual(self.http.call_count, 1)
+        request = self.http.call_args.args[0]
+        self.assertEqual(request.full_url, RESOURCE)
+        self.assertIn('text/xml', request.get_header('Accept'))
+        article, = self.read_news_capture(6040, xml, 1)
+        self.assertEqual(article['external_id'], ARTICLE)
+        self.assertTrue(article['has_description'])
+        self.assertNotIn('description', article)
+
+    def test_mixed_news_batch_refuses_invalid_xml_keeps_csv_and_checks_only_dated_reports(self):
+        from local.tests.test_news_index import A
+        from local.tests.test_fsc_news import feed, item
+        rss = feed(item(), item()).decode()
+        self.reply_batch({'/news/newsList': self.responder(f'標題,連結,日期\n測試,{A},1091105\n'),
+                          '/RSS/Messages': self.responder(rss, mime='application/xml'),
+                          'BWIBBU_d': self.responder(LISTED + ROW)})
+        self.assertEqual(self.crawl('11546', '6040', '11764', '--trade-date', '2020-01-02'), 2)
+        path, = self.root.glob('*/report.json')
+        csv_news, fsc, daily = json.loads(path.read_bytes())
+        self.assertEqual(fsc, dict(id=6040, status='failed', reason='invalid_xml'))
+        self.assertEqual((csv_news['status'], daily['trade_date']), ('saved', '2020-01-02'))
+        self.assertNotIn('trade_date', csv_news)
+        self.assertEqual({p.name for p in path.parent.iterdir()}, {'11546', '11764', 'report.json'})
+
+    def test_news_capture_requires_private_index_scope_before_any_http(self):
+        registry = json.loads(Path('local/official_datasets.json').read_bytes())
+        source, = (r for r in registry if r['dataset_id'] == 'fsc_news_6040')
+        for key, value in [('permitted_use', 'unreviewed'), ('kind', 'other'), ('format', 'csv'),
+                           ('resource_url', 'https://www.fsc.gov.tw/ch/home.jsp'), ('manual_capture_reviewed_at', '')]:
+            changed = [dict(r, **{key: value}) if r is source else r for r in registry]
+            with self.subTest(key=key), patch.object(Path, 'read_bytes', return_value=json.dumps(changed).encode()):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.crawl('11546', '6040')
+        self.http.assert_not_called()
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_news_capture_rechecks_review_after_success_in_same_process(self):
+        from local.tests.test_fsc_news import feed, item
+        self.reply(feed(item()).decode(), mime='application/xml')
+        self.assertEqual(self.crawl('6040'), 0)
+        registry = json.loads(Path('local/official_datasets.json').read_bytes())
+        source, = (r for r in registry if r['dataset_id'] == 'fsc_news_6040')
+        del source['manual_capture_reviewed_at']
+        with patch.object(Path, 'read_bytes', return_value=json.dumps(registry).encode()):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.crawl('6040')
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(len(list(self.root.glob('*/report.json'))), 1)
+
+    def test_news_capture_rejects_mismatched_mime_and_invalid_indexes_without_saving_content(self):
+        from local.tests.test_fsc_news import feed, item
+        from local.tests.test_news_index import A
+        csv_text = f'標題,連結,日期\n私有標題,{A},1091105\n'
+        xml = feed(item()).decode()
+        cases = [('6040', xml, 'text/csv', 'invalid_receipt'),
+                 ('11546', csv_text, 'application/xml', 'invalid_receipt'),
+                 ('6040', xml.replace('<rss ', '<!DOCTYPE rss><rss '), 'text/xml', 'invalid_xml'),
+                 ('6040', feed().decode(), 'text/xml', 'invalid_xml'),
+                 ('11546', csv_text.replace('1091105', '9991105'), 'text/csv', 'invalid_csv'),
+                 ('11546', csv_text.replace(A, 'https://example.org/article'), 'text/csv', 'invalid_csv'),
+                 ('11546', csv_text + csv_text.splitlines()[1], 'text/csv', 'invalid_csv')]
+        for dataset, text, mime, reason in cases:
+            with self.subTest(dataset=dataset, mime=mime, reason=reason):
+                before = set(self.root.iterdir())
+                self.reply(text, mime=mime)
+                self.assertEqual(self.crawl(dataset), 2)
+                folder, = set(self.root.iterdir()) - before
+                self.assertEqual(list(folder.iterdir()), [folder/'report.json'])
+                self.assertEqual(json.loads((folder/'report.json').read_bytes()),
+                                 [dict(id=int(dataset), status='failed', reason=reason)])
+        self.assertEqual(self.http.call_count, len(cases))
 
     def test_short_sale_preserves_signed_adjustment_and_receipt(self):
         self.reply(SHORT_BALANCES + SHORT_ROW)

@@ -400,6 +400,7 @@
   },
   {
     "dataset_id": "twse_news_11546",
+    "manual_capture_reviewed_at": "2026-12-17",
     "title": "新聞資訊 > 證交所新聞",
     "kind": "news_index",
     "enabled": false,
@@ -417,6 +418,7 @@
   },
   {
     "dataset_id": "fsc_news_6040",
+    "manual_capture_reviewed_at": "2026-12-17",
     "title": "金管會新聞稿",
     "kind": "news_index",
     "enabled": false,

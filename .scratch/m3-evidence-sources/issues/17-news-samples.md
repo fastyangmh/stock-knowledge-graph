@@ -55,3 +55,29 @@
 補驗，33 次鎖版 CLI 退出 0。兩份較早收件都首次登錄成功，未覆蓋第四批。三個截止與 30 版還原核對相符。
 第三批的兩筆差異已見於第四次同源 API 取樣，當次 CSV 另多一筆當日項目。
 同源差異成因、同時點獨立清單、正式更正或撤回仍待補件。
+
+## 手動取得兩份新聞清單
+
+基準 `dd86c42`。在 [M3-23](23-financial-crawler.md) 的手動入口支援指定
+[11546](14-news-index.md) CSV 及 [6040](16-fsc-rss.md) XML。僅向政府目錄列出的兩個資源取件，
+按登錄格式、私有索引用途和各自的匯入契約檢查，保留成功清單的原件與收據。
+批次報告只列編號、狀態、成功筆數與署名授權或失敗類別。清單沒有交易日，不參與日檔對日。
+不得開啟文章或附件、連股、產生摘要或模型輸入。一般下載器、排程及公開用途維持停用。
+
+以 CLI、模擬 HTTP、報告與離線匯入驗證成功、拒收、混合批次及收據重播。
+WSL 實取清單，按原始連結或 GUID 逐項比對，另驗早截止、重送及整組還原。
+此項只提供累積原件的方法，不能證明上游獨立、同源差異原因或正式修訂。
+
+2026-12-17 WSL2 Python 3.11.14 [第五批驗收](../../../docs/NEWS_INDEX.md#第五批新聞清單驗收)。
+以下指令與私有原件重播均退出 0。取件後另用 `uv run --locked python - < "$SCRIPT"`
+執行本機交接中的驗收腳本，28 次離線 CLI 含 `news_import`、`research`、`bundle_audit`
+及 `portable_backup`。合成案例另驗格式、用途及同一程序重跑時審核已撤回的拒絕行為。
+目錄審核逐批重讀，季報離線映射仍沿用快取。未查閱連結目的地，原票維持待補。
+
+```bash
+uv run --locked python -m pytest -q --tb=short local/tests/test_crawl_financial.py \
+  local/tests/test_news_index.py local/tests/test_fsc_news.py local/tests/test_quarterly*.py
+uv run --locked python -m local.crawl_financial --root "$r" --datasets 11546 6040
+```
+
+`r` 為新的私有目錄。網路取件以當時回應為準，重播固定使用先前保存的原件。
