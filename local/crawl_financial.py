@@ -16,7 +16,7 @@ from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
 from . import (announcement_import, chip_import, dealer_summary, industry_import, institutional_import,
-               listed_margin, margin_import, tpex_rankings)
+               listed_margin, margin_import, tpex_rankings, tpex_short_sales)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -35,7 +35,13 @@ VALUATIONS = {
             ('本益比', '每股股利', '殖利率', '股價淨值比')),
 }
 CHIP = {r.catalog_id: r for r in (institutional_import.REPORT, margin_import.REPORT)}
-RANKINGS = {11857: dealer_summary.summary, 20212: tpex_rankings.usage_summary, 20213: tpex_rankings.gain_summary}
+DAILY_SUMMARIES = {
+    11632: tpex_short_sales.balance_summary,
+    11857: dealer_summary.summary,
+    17249: tpex_short_sales.trade_summary,
+    20212: tpex_rankings.usage_summary,
+    20213: tpex_rankings.gain_summary,
+}
 SECTORS = dict(general='ci', insurance='ins', financial='basi', securities_futures='bd',
                financial_holding='fh', mixed_industry='mim')
 
@@ -79,6 +85,10 @@ RESOURCES = {
                     'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data', reviewed_at='2026-12-17'),
     11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
                     '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
+    11632: Resource('tpex_margin_sbl_11632', 'https://www.tpex.org.tw/web/stock/margin_trading/margin_sbl/'
+                    'margin_sbl_result.php?l=zh-tw&o=data', reviewed_at='2026-12-17'),
+    17249: Resource('tpex_short_sell_17249', 'https://www.tpex.org.tw/web/stock/aftertrading/short/'
+                    'shtsell_result.php?l=zh-tw&o=data', reviewed_at='2026-12-17'),
     20212: Resource('tpex_margin_usage_20212', 'https://www.tpex.org.tw/web/stock/margin_trading/'
                     'margin_used/mgused_result.php?l=zh-tw&t=D&type=Marg&o=data', reviewed_at='2026-12-17'),
     20213: Resource('tpex_margin_gain_20213', 'https://www.tpex.org.tw/web/stock/margin_trading/'
@@ -186,8 +196,8 @@ def announcement_summary(dataset, manifest, body):
 
 
 def validate_csv(dataset, body, received, expected):
-    if dataset in RANKINGS:
-        summary = RANKINGS[dataset](body)
+    if dataset in DAILY_SUMMARIES:
+        summary = DAILY_SUMMARIES[dataset](body)
     elif dataset in CHIP:
         summary = chip_summary(CHIP[dataset], body)
     else:

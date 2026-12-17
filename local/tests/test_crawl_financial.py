@@ -31,6 +31,16 @@ DISPOSITION = 'attachment; filename="MI_MARGN_ALL_20200102.csv"'
 SECOND_INDUSTRY_ROW = [*INDUSTRY_ROW[:3], '2000', '乙公司', *INDUSTRY_ROW[5:]]
 
 
+SHORT_BALANCES = ('資料日期,股票代號,股票名稱,融券前日餘額,融券賣出,融券買進,融券現券,融券當日餘額,融券限額,'
+                  '借券賣出前日餘額,借券賣出當日賣出,借券賣出當日還券,借券賣出當日調整數額,'
+                  '借券賣出當日餘額,次一營業日可借券賣出限額,備註\n')
+SHORT_ROW = '1090102,01234A,測試,8,5,2,1,10,100,15,7,3,-2,17,200,\n'
+
+
+SHORT_TRADES = '資料日期,代號,名稱,融券賣出成交張數,融券賣出成交金額,借券賣出成交張數,借券賣出成交金額\n'
+TRADE_ROW = '1090102,01234A,測試,0,0,1,20000\n'
+
+
 class CrawlTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -66,6 +76,78 @@ class CrawlTests(unittest.TestCase):
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
+
+    def test_short_sale_preserves_signed_adjustment_and_receipt(self):
+        self.reply(SHORT_BALANCES + SHORT_ROW)
+        self.assertEqual(self.crawl('11632', '--trade-date', '2020-01-02'), 0)
+        path, = self.root.glob('*/11632/manifest.json')
+        manifest, raw = read_receipt(path, 11632)
+        source, _ = verified_capture('tpex_margin_sbl_11632', 11632, manifest, raw)
+        self.assertEqual(raw, (SHORT_BALANCES + SHORT_ROW).encode('utf-8-sig'))
+        summary, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(summary, dict(id=11632, status='saved', rows=1, trade_date='2020-01-02',
+                                       attribution=source['attribution'], license_url=source['license_url']))
+
+    def test_short_sale_rejects_each_unbalanced_account_even_when_differences_cancel(self):
+        for changed in ({7: '9'}, {13: '18'}, {7: '9', 13: '18'}, {12: '2'}):
+            with self.subTest(changed=changed):
+                row = SHORT_ROW.rstrip().split(',')
+                for i, value in changed.items():
+                    row[i] = value
+                self.reply(SHORT_BALANCES + ','.join(row))
+                self.assertEqual(self.crawl('11632'), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_short_sale_requires_roc_date_and_unsigned_quantities_except_adjustment(self):
+        for index, bad in [(0, '20200102'), (0, '0000102'), (8, '-1'), (14, '2_0'), (8, '1' * 17),
+                           (8, '１２'), (12, ''), (12, '-2.0'), (12, '-02_0'), (8, '0.0')]:
+            with self.subTest(index=index, bad=bad):
+                row = SHORT_ROW.rstrip().split(',')
+                row[index] = bad
+                self.reply(SHORT_BALANCES + ','.join(row))
+                self.assertEqual(self.crawl('11632'), 2)
+        self.assertFalse(list(self.root.rglob('11632.response')))
+
+    def test_short_sale_volumes_and_amounts_saved_with_zero_and_attribution(self):
+        body = SHORT_TRADES + TRADE_ROW + '1090102,1000,乙,1,8000,0,0'
+        self.reply(body)
+        self.assertEqual(self.crawl('17249'), 0)
+        path, = self.root.glob('*/17249/manifest.json')
+        manifest, raw = read_receipt(path, 17249)
+        source, _ = verified_capture('tpex_short_sell_17249', 17249, manifest, raw)
+        self.assertEqual(raw, body.encode('utf-8-sig'))
+        summary, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(summary, dict(id=17249, status='saved', rows=2, trade_date='2020-01-02',
+                                       attribution=source['attribution'], license_url=source['license_url']))
+
+    def test_short_sale_rejects_invalid_fields_anywhere_in_the_file(self):
+        for dataset, header, row in [('17249', SHORT_TRADES, TRADE_ROW), ('11632', SHORT_BALANCES, SHORT_ROW)]:
+            for invalid in [header, header.replace('日期', '日') + row, header + row + row,
+                            header + row + '1090102,1000', header + row.replace('測試', ' '),
+                            header + row.replace('01234A', '!!!'), header + row.replace('1090102', '1090230'),
+                            header + row + row.replace('01234A', '1000').replace('1090102', '1090103')]:
+                with self.subTest(dataset=dataset, invalid=invalid):
+                    self.reply(invalid)
+                    self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_short_sale_nonnegative_volume_and_amount_without_filling_gaps(self):
+        for value in ['', '-1', '1.5', '1' * 17]:
+            with self.subTest(value=value):
+                self.reply(SHORT_TRADES + TRADE_ROW.replace('20000', value))
+                self.assertEqual(self.crawl('17249'), 2)
+        self.assertFalse(list(self.root.rglob('17249.response')))
+
+    def test_short_sale_mixed_trade_days_keep_first_receipt_only(self):
+        self.reply_batch({'margin_sbl_result': self.responder(SHORT_BALANCES + SHORT_ROW),
+                          'shtsell_result': self.responder(SHORT_TRADES + TRADE_ROW.replace('1090102', '1090103'))})
+        self.assertEqual(self.crawl('11632', '17249'), 2)
+        path, = self.root.glob('*/report.json')
+        first, second = json.loads(path.read_bytes())
+        self.assertEqual(first['status'], 'saved')
+        self.assertEqual(second, dict(id=17249, status='failed', reason='unexpected_trade_date'))
+        self.assertTrue((path.parent/'11632/manifest.json').is_file())
+        self.assertFalse((path.parent/'17249/17249.response').exists())
 
     def test_preserve_listed_original_and_timestamped_receipt(self):
         self.reply(LISTED + ROW)
