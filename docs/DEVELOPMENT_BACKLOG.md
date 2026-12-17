@@ -125,7 +125,7 @@
 [M3-24 公司主檔與季報混庫](../.scratch/m3-evidence-sources/issues/24-company-identity.md) 已修正同市場較晚季報覆蓋主檔來源與產業碼。兩市 1,988 家核回全名及簡稱，兩檔抽樣十一版還原通過。
 [M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
 [M3-16 金管會新聞稿](../.scratch/m3-evidence-sources/issues/16-fsc-rss.md) 已驗私有 RSS 與雙來源重播，
-[M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗三次收據、清單增減及混合截止。前次同源 API 四筆差異在第二次取得時消失，第三次另差兩筆。差異成因、獨立佐證和正式通知待驗。
+[M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗四批清單、混合截止及[舊清單首次晚到](NEWS_INDEX.md#舊清單首次晚到)。第三批兩筆差異在第四次同源 API 取樣時已可核回，第四批另差一筆。差異成因、獨立佐證和正式通知待驗。
 
 **工作：** 優先官方可用公告／合法RSS等介面；逐來源區分可存欄位、全文、摘要、Embedding及公開顯示的範圍。保留穩定ID、來源、時間、版本及多股票對應。
 
