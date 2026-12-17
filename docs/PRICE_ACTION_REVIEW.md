@@ -31,3 +31,24 @@ uv run --locked python -m local.research_compare \
 | TPEx 減資 | 上櫃股票減資恢復表自 2013 年 1 月起，市場生效日須以恢復買賣日核對。[減資參考價](https://www.tpex.org.tw/zh-tw/announce/market/reduction/reference.html) |
 
 兩端沿用研究版本的原始收盤價。工具不推算調整因子或還原價。官網歷史個案依原條款限人工核對；程式讀取的公司行為原件限上述政府開放資源。[TWSE 網站使用條款](https://www.twse.com.tw/zh/terms/use.html)、[TPEx 網站使用條款](https://www.tpex.org.tw/zh-tw/gtsm_disclaimer.html)
+
+## 手動取得上櫃除權息原件
+
+```bash
+uv run --locked python -m local.crawl_financial --datasets 11633
+```
+
+依[政府目錄](https://data.gov.tw/dataset/11633)指定的櫃買中心 CSV 手動取得，只供私有查核。
+查看終端列出的 `report.json`。當 `status` 為 `saved`，將報告所在目錄的
+`11633/manifest.json` 作為上方價格比較或[提醒品質](RESEARCH_ALERTS.md)的 `--action-manifest`。
+收據和 `11633.response` 保持同一目錄。查詢截止早於收件時間時，該份原件不可見。
+
+`row_dates` 列出相異的除權息日期，可晚於收件日。與日行情同批時，交易日比對只適用於行情。
+`identified_event_rows` 統計有可辨識代號及權息標記的列，`date_only_rows` 統計只有日期的列。
+兩者相加等於資料列數。僅有日期的檔案可保存，不能證明特定股票有無公司行為。
+收據可供核對日期與事件，未核實金額、完整期間或還原因子。
+
+2026-12-17 WSL2 實取六筆，日期涵蓋 12 月 17 及 18 日。重讀原件核對全部列號、代號、
+權息標記與日期。收件前一微秒查無此原件，收件時可見。另以一組既有上櫃選例測試，
+該股未出現在六筆之中，加入收據後提醒案例不變。連同原件整組還原後，
+七個研究版本通過稽核，提醒品質報告與還原前相同。

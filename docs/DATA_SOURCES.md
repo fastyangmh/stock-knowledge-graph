@@ -37,7 +37,7 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 
 本次已讀取官方 metadata 與授權頁，並使用官方欄位名稱建立**虛構測試資料**。下載／轉換流程經模擬 HTTP、SHA256 完整性、SQLite 及 JSON 測試；執行環境未成功連線下載官方 CSV 全檔，因此不能標示為已完成 live integration。下一次真實下載若遇欄位變動、空表、編碼差異或權限拒絕，應停止並更新映射，不以測試資料補空缺。
 
-上櫃公司行為的私有重播可讀 11633 已保存的原始 CSV 與收據。`local/official_datasets.json` 登錄為停用的離線來源。各類商品、可查期間及來源限制見[價格區間說明](PRICE_ACTION_REVIEW.md)。[官方資料集](https://data.gov.tw/dataset/11633)
+上櫃公司行為的私有重播可讀 11633 已保存的原始 CSV 與收據。`local/official_datasets.json` 保留一般下載器停用，依 `manual_capture_reviewed_at` 另准[手動私有取件](PRICE_ACTION_REVIEW.md#手動取得上櫃除權息原件)。各類商品、可查期間及來源限制見[價格區間說明](PRICE_ACTION_REVIEW.md)。[官方資料集](https://data.gov.tw/dataset/11633)
 
 ## 季度綜合損益表
 
