@@ -101,7 +101,15 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 | 2026 前九月 | [第 7、7-1 頁](https://www.sas-globalwafers.com/wp-content/uploads/2026/05/GlobalWafers_2026Q3-consolidated-financial-statement_CN.pdf) | [簡明版 PDF 第 3 頁](https://www.sas-globalwafers.com/wp-content/uploads/2026/05/GlobalWafers_2026Q3-concise-financial-statement_EN.pdf) | 2026-11-03 |
 
 兩次董事會通過日見各中文附註第 8 頁。簡明版未在該頁標明合併範圍，以主表認定。
-同公司跨語與跨年比較無法證明原件完整或替代獨立來源。正式原件、其他公司及產業均未納入。
+同公司跨語與跨年比較無法證明原件完整或替代獨立來源。發行人 PDF、其他公司及產業均未存入研究庫。
+
+2026-12-17 另依[證交所說明](https://academy.twse.com.tw/page/library/tips/6.html)使用
+[財務比較e點通](https://mopsfin.twse.com.tw/)的匯出功能，透過 Playwright 操作畫面取得兩份 Excel，
+供[兩期逐欄抽檢](QUARTERLY_STATEMENTS.md#兩期現金流量表的匯出與逐欄抽檢)。操作說明列出 Excel 下載分析用途。
+其後查閱[證交所網站使用條款](https://www.twse.com.tw/zh/terms/use.html)第 6、8 節，
+下載方式及資料再利用另有約束。未確認這兩份工作簿適用政府資料開放授權，
+也未確認以程式操作匯出及長期保留的許可。已停止此方式取件及新增工作簿副本。
+使用範圍維持待核，不納入下載清單、模型、公開或再散布。
 
 ## 上櫃法人單日明細
 
