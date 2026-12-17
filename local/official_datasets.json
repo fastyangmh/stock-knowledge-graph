@@ -512,5 +512,22 @@
     "usage": "offline_saved_receipt_only",
     "attribution": "金融監督管理委員會證券期貨局，政府資料開放平臺資料集 11373，政府資料開放授權條款第1版",
     "manual_capture_reviewed_at": "2026-12-16"
+  },
+  {
+    "dataset_id": "twse_margin_11680",
+    "title": "集中市場融資融券餘額",
+    "kind": "margin_trading",
+    "enabled": false,
+    "format": "csv",
+    "provider": "金融監督管理委員會證券期貨局／臺灣證券交易所",
+    "dataset_url": "https://data.gov.tw/dataset/11680",
+    "resource_url": "https://www.twse.com.tw/exchangeReport/MI_MARGN?response=open_data&selectType=ALL",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-17",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局／臺灣證券交易所，政府資料開放平臺資料集 11680，政府資料開放授權條款第1版",
+    "manual_capture_reviewed_at": "2026-12-17"
   }
 ]

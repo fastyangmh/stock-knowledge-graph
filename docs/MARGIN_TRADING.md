@@ -1,15 +1,15 @@
-# 上櫃融資融券的私有匯入
+# 融資融券的私有擷取與上櫃匯入
 
 ## 使用範圍
 
-只接受[政府資料集 11387](https://data.gov.tw/dataset/11387) 內指定的單日 CSV。
+研究匯入只接受[政府資料集 11387](https://data.gov.tw/dataset/11387) 內指定的單日 CSV。
 金融監督管理委員會證券期貨局提供、證券櫃檯買賣中心發布，依
 [政府資料開放授權條款第 1 版](https://data.gov.tw/license)保留顯名。
 [櫃買中心使用條款](https://www.tpex.org.tw/zh-tw/gtsm_disclaimer.html?l=zh-tw)對已授權政府平臺的資料有例外。
 這份彙總表涵蓋證金公司和自辦信用證券商，見[來源說明](https://www.tpex.org.tw/zh-tw/mainboard/trading/margin-trading/transactions.html)。
 每一筆均沿用上櫃市場的口徑。資料不分產業，不能推論未出現的股票餘額為零。
 
-`offline_saved_receipt_only` 不啟用下載器。僅限本機私有保存、驗收、重播和備份。
+兩市均可使用[手動爬蟲](FINANCIAL_CRAWLER.md)，`offline_saved_receipt_only` 不啟用一般收集器。僅限本機私有保存、驗收、重播和備份。
 原始 CSV、收據及其 Base64 內容都在私有範圍。每個用到該快照的版本會再存入
 `chips/<sha256>.json`，容量隨版本增加。沿用[整組備份限制](OPERATIONS.md#私有研究整組備份與還原)。
 
@@ -143,3 +143,33 @@ ledger，避免僅憑同一批可改寫的證據判定真偽。缺列不代表�
 第三個交易日 CSV 相同。另取得同交易日的同源 OpenAPI，沿用上方映射，
 核對兩份資料的日期、代號唯一性及代號集合，931 列共 19,551 格皆相符。
 此次核對無法判定前一晚 API 切換時間或跨日餘額差異原因。
+
+## 上市資券原件與產製日期
+
+```bash
+uv run --locked python -m local.crawl_financial --datasets 11680
+```
+
+[政府資料集 11680](https://data.gov.tw/dataset/11680) 由金融監督管理委員會證券期貨局提供，
+臺灣證券交易所發布。2026 年 12 月 17 日核對目錄的全部類別 CSV、
+[政府資料開放授權條款第 1 版](https://data.gov.tw/license)與署名。限私有保存及查核。
+目錄 2026 年 7 月 22 日的機關回覆說明檔名標示資料產製日期。保留整個批次目錄。
+
+- 從 `report.json` 查 `filename`、`production_date` 及 `sha256`，對照
+  `11680/manifest.json` 的實際取得時間與原件雜湊。原始位元組保存於 `11680/11680.response`。
+  檔名只用於核對資料來源，不用來組成路徑。只接受一個 `Content-Disposition`，
+  格式為 `attachment; filename="MI_MARGN_ALL_YYYYMMDD.csv"`。缺失、重複、格式變動、
+  日期無效或晚於臺北收件日均回報 `invalid_filename`。
+- 核對 16 欄、代號唯一、非空名稱。13 個數量欄只接受空白或至多 16 位非負整數。
+  `blank_cells` 與 `zero_cells` 分開計數。當前日餘額、買進、賣出、償還與今日餘額
+  五欄都有值，融資以前日加買進扣賣出和現金償還，融券以前日加賣出扣買進和現券償還。
+  `checked_balances` 分別記錄可驗算列數。完整列不符等式時拒收整檔。
+- CSV 未明載交易日。報告省略 `trade_date`，同批其他日檔仍按其自身的交易日檢查。
+  明示 `--trade-date` 時請另批下載。研究入口 `local.margin_import --market TWSE` 仍拒絕匯入。
+
+2026 年 12 月 17 日 WSL2 取得檔名產製日 12 月 16 日的 CSV。以
+[同源 OpenAPI 規格](https://openapi.twse.com.tw/v1/swagger.json) 的
+`/exchangeReport/MI_MARGN` 核對欄名，按代號匹配、只去除首尾空白後，
+1,321 列共 21,136 格相符。數量欄有 7,164 個空白，無明示零。融資 317 列、
+融券 34 列可驗算，皆相符。兩個介面缺少相同的交易日資訊。
+詳見 [M3-11](../.scratch/m3-evidence-sources/issues/11-margin-sources.md) 的待補證據。
