@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
-from . import chip_import, institutional_import, listed_margin, margin_import
+from . import chip_import, dealer_summary, institutional_import, listed_margin, margin_import
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -69,6 +69,8 @@ RESOURCES = {
     11680: Resource('twse_margin_11680',
                     'https://www.twse.com.tw/exchangeReport/MI_MARGN?response=open_data&selectType=ALL',
                     reviewed_at='2026-12-17', undated_report=listed_margin_report),
+    11857: Resource('tpex_dealer_11857', 'https://www.tpex.org.tw/web/stock/3insti/dealer_trading/'
+                    'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data', reviewed_at='2026-12-17'),
     11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
                     '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
     11387: Resource(CHIP[11387].source_id, 'https://www.tpex.org.tw/web/stock/margin_trading/'
@@ -155,7 +157,9 @@ def chip_summary(report, body):
 
 
 def validate_csv(dataset, body, received, expected):
-    if dataset in CHIP:
+    if dataset == 11857:
+        summary = dealer_summary.summary(body)
+    elif dataset in CHIP:
         summary = chip_summary(CHIP[dataset], body)
     else:
         rows = csv_rows(body, strict=True)
