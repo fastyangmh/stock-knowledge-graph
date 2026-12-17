@@ -16,6 +16,13 @@ from local.offline_receipt import read_receipt, verified_capture
 from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
 from local.tests.test_industry_import import ROW as INDUSTRY_ROW, industry_csv
 
+TWSE_ACTIVITY = '日期,成交股數,成交金額,成交筆數,發行量加權股價指數,漲跌點數\n'
+TWSE_TRADES = '1090103,10,100,2,100,0\n1090102,0,0,0,100,0\n'
+
+TPEX_ACTIVITY = ('資料日期,代號,名稱,收盤,漲跌,開盤,最高,最低,均價,成交股數,成交金額,成交筆數,'
+                 '最後買價,最後賣價,發行股數,次日參考價,次日漲停價,次日跌停價\n')
+TPEX_TRADES = '1090103,1000,甲,10,0,10,10,10,10,5,50,1,9,11,100,10,11,9\n'
+
 ACTION_HEADER = ','.join(ACTION_COLUMNS) + '\n'
 ACTION_ROW = '1090103,1000,測試,10,9,0,1,1,息' + ',' * 12 + '\n'
 
@@ -80,6 +87,63 @@ class CrawlTests(unittest.TestCase):
 
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
+
+    def test_twse_activity_lists_multiple_days_and_uses_latest_for_trade_date(self):
+        self.reply(TWSE_ACTIVITY + TWSE_TRADES)
+        self.assertEqual(self.crawl('11672', '--trade-date', '2020-01-03'), 0)
+        path, = self.root.glob('*/11672/manifest.json')
+        manifest, body = read_receipt(path, 11672)
+        self.assertEqual(body, (TWSE_ACTIVITY + TWSE_TRADES).encode('utf-8-sig'))
+        source, _ = verified_capture('twse_activity_11672', 11672, manifest, body)
+        result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(result, dict(id=11672, status='saved', rows=2, trade_date='2020-01-03',
+                                      attribution=source['attribution'], license_url=source['license_url'],
+                                      activity={'2020-01-02': dict(positive_rows=0, first_record=None),
+                                                '2020-01-03': dict(positive_rows=1, first_record=2)}))
+
+    def test_tpex_activity_counts_only_rows_with_all_three_positive_quantities(self):
+        zero = TPEX_TRADES.replace('1000', '12345A').replace('5,50,1', '0,0,0')
+        mixed = TPEX_TRADES.replace('1000', '2000').replace('5,50,1', '5,50,0')
+        text = TPEX_ACTIVITY + zero + mixed + TPEX_TRADES + TPEX_TRADES.replace('1000', '3000')
+        self.reply_batch({'stk_quote': self.responder(text), 'FMTQIK': self.responder(TWSE_ACTIVITY + TWSE_TRADES)})
+        self.assertEqual(self.crawl('11370', '11672'), 0)
+        path, = self.root.glob('*/11370/manifest.json')
+        manifest, body = read_receipt(path, 11370)
+        verified_capture('tpex_activity_11370', 11370, manifest, body)
+        result, listed = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(result['activity'], {'2020-01-03': dict(positive_rows=2, first_record=4)})
+        self.assertEqual(result['rows'], 4)
+        self.assertEqual(result['trade_date'], listed['trade_date'])
+
+    def test_activity_rejects_invalid_dates_columns_keys_and_quantities_without_saving(self):
+        for dataset, header, row in [('11672', TWSE_ACTIVITY, TWSE_TRADES), ('11370', TPEX_ACTIVITY, TPEX_TRADES)]:
+            samples = [header, header + row * 2, header + '\n', header + row.rstrip() + ',',
+                       header.replace('成交金額', '金額') + row, header + row.replace('1090103', '1990103'),
+                       header + row.replace('1090103', '2020-01-03'), header + row.replace('1090103', '1090132')]
+            if dataset == '11370':
+                samples.extend([header + row.replace('1000', 'X'), header + row.replace('甲', ''),
+                                header + row + row.replace('1000', '2000').replace('1090103', '1090102'),
+                                header + row.replace('5,50,1', '0,50,-1')])
+            else:
+                samples.extend(header + row.replace('10,100,2', value)
+                               for value in ('0,x,2', '-1,1,1', '1,1,', '1,1,1.0'))
+            for i, text in enumerate(samples):
+                with self.subTest(dataset=dataset, case=i):
+                    self.reply(text)
+                    self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.rglob('*.response')))
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+
+    def test_activity_rejects_mismatched_latest_day_but_keeps_valid_first_capture(self):
+        self.reply_batch({'stk_quote': self.responder(TPEX_ACTIVITY + TPEX_TRADES),
+                          'FMTQIK': self.responder(TWSE_ACTIVITY + TWSE_TRADES.replace('1090103', '1090104'))})
+        self.assertEqual(self.crawl('11370', '11672'), 2)
+        path, = self.root.glob('*/report.json')
+        otc, listed = json.loads(path.read_bytes())
+        self.assertEqual(otc['status'], 'saved')
+        self.assertEqual(listed, dict(id=11672, status='failed', reason='unexpected_trade_date'))
+        self.assertTrue((path.parent/'11370/manifest.json').is_file())
+        self.assertFalse((path.parent/'11672/11672.response').exists())
 
     def test_exright_receipt_replays_both_event_and_date_only_rows_outside_trade_date(self):
         from datetime import datetime, timezone

@@ -16,7 +16,7 @@ from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
 from . import (announcement_import, chip_import, dealer_summary, industry_import, institutional_import,
-               listed_margin, margin_import, news_index, tpex_action_evidence, tpex_rankings, tpex_short_sales)
+               listed_margin, margin_import, market_activity, news_index, tpex_action_evidence, tpex_rankings, tpex_short_sales)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -36,6 +36,8 @@ VALUATIONS = {
 }
 CHIP = {r.catalog_id: r for r in (institutional_import.REPORT, margin_import.REPORT)}
 DAILY_SUMMARIES = {
+    11370: market_activity.tpex_summary,
+    11672: market_activity.twse_summary,
     11632: tpex_short_sales.balance_summary,
     11857: dealer_summary.summary,
     17249: tpex_short_sales.trade_summary,
@@ -91,6 +93,12 @@ RESOURCES = {
                     'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data', reviewed_at='2026-12-17'),
     11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
                     '3itrade_hedge_result.php?l=zh-tw&se=EW&t=D&o=data'),
+    11672: Resource('twse_activity_11672',
+                    'https://www.twse.com.tw/exchangeReport/FMTQIK?response=open_data',
+                    reviewed_at='2026-12-17'),
+    11370: Resource('tpex_activity_11370',
+                    'https://www.tpex.org.tw/web/stock/aftertrading/DAILY_CLOSE_quotes/stk_quote_result.php?l=zh-tw&o=data',
+                    reviewed_at='2026-12-17'),
     11633: Resource('tpex_exright_11633', tpex_action_evidence.RESOURCE, reviewed_at='2026-12-17',
                     max_bytes=tpex_action_evidence.MAX_CSV_BYTES),
     11632: Resource('tpex_margin_sbl_11632', 'https://www.tpex.org.tw/web/stock/margin_trading/margin_sbl/'
