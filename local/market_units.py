@@ -86,7 +86,7 @@ def review_definition(review, source_id, raw_sha256, *, symbol, trade_date, obse
             raise ValueError('market unit review needs explicit currency')
     if review['price_currency'] != review['turnover_currency']:
         raise ValueError('market review cannot convert currency')
-    if review.get('trading_scope') not in TRADING_SCOPES:
+    if not isinstance(review.get('trading_scope'), str) or review['trading_scope'] not in TRADING_SCOPES:
         raise ValueError('market unit review needs explicit trading scope')
     evidence = review.get('evidence')
     if not isinstance(evidence, list) or not 1 <= len(evidence) <= 20:

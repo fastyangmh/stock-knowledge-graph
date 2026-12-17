@@ -975,22 +975,50 @@ class MarketNoticeTests(unittest.TestCase):
                 status = 'not_independent_reference' if expected else 'equal'
                 self.assertEqual(json.loads(report.read_bytes())['counts'], {status: 7})
 
+    def test_invalid_scope_failure_retains_last_success(self):
+        from test_market_unit_review import definition
+        latest = (self.raw/'latest-twse.json').read_bytes()
+        for scope in ([], {}, 'invalid'):
+            with self.subTest(scope=scope):
+                prior = set(self.raw.glob('retrieval-failure-*.json'))
+                review = dict(definition(FIXED), trading_scope=scope)
+                notice = dict(self.notice(), replacement_unit_review=review, locator='private scope locator')
+                with self.assertRaisesRegex(ValueError, 'trading scope'):
+                    self.register(notice)
+                self.assert_private_notice_failure(b'private scope locator', latest, prior)
+        self.register(self.notice())
+        self.assertEqual(self.read(T3)[0]['raw_sha256'], sha(FIXED))
+
+    def assert_private_notice_failure(self, marker, latest, prior=frozenset()):
+        summary, = set(self.raw.glob('retrieval-failure-*.json')) - prior
+        body = summary.read_bytes()
+        failure = json.loads(body)['failure']
+        self.assertEqual(failure['stage'], 'notice_validation')
+        self.assertIsNone(failure['path'])
+        self.assertNotIn(marker, body)
+        self.assertFalse((self.raw/'failures').exists())
+        self.assertEqual((self.raw/'latest-twse.json').read_bytes(), latest)
+        self.assertEqual(self.read(T3)[0]['raw_sha256'], sha(CSV))
+
+    def test_nested_notice_failure_is_private_and_retains_last_success(self):
+        latest = (self.raw/'latest-twse.json').read_bytes()
+        (self.root/'notice.txt').write_bytes(b'synthetic notice')
+        path = self.root/'nested.json'
+        path.write_bytes(b'{"locator":' + b'[' * 2000 + b'"private text"' + b']' * 2000 + b'}')
+        with self.assertRaises(ValueError):
+            main(['--market', 'twse', '--symbols', '1000', '--expected-date', DAY, '--notice', str(path),
+                  '--notice-evidence', str(self.root/'notice.txt'), '--db', str(self.db), '--output', str(self.raw)])
+        self.assert_private_notice_failure(b'private text', latest)
+
     def test_rejected_news_review_writes_a_private_notice_failure_without_source_files(self):
         from test_market_unit_review import definition
+        latest = (self.raw/'latest-twse.json').read_bytes()
         review = definition(FIXED)
         review['evidence'][0]['url'] = 'https://www.twse.com.tw/news/newsList?response=open_data'
         notice = dict(self.notice(), replacement_unit_review=review, locator='private notice locator')
         with self.assertRaisesRegex(ValueError, 'news'):
             self.register(notice)
-        reports = list(self.raw.glob('retrieval-failure-*.json'))
-        self.assertEqual(len(reports), 1)
-        body = reports[0].read_bytes()
-        failure = json.loads(body)['failure']
-        self.assertEqual(failure['stage'], 'notice_validation')
-        self.assertIsNone(failure['path'])
-        self.assertNotIn(b'private notice locator', body)
-        self.assertFalse((self.raw/'failures').exists())
-        self.assertEqual(self.read(T3)[0]['raw_sha256'], sha(CSV))
+        self.assert_private_notice_failure(b'private notice locator', latest)
 
     def test_notice_url_must_be_usable_by_the_seven_field_reader(self):
         notice = dict(self.notice(), evidence_url='https://www.twse.com.tw/' + 'x'*4096)

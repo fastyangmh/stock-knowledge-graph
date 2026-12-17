@@ -175,7 +175,7 @@
 
 [價格歷史 02](../.scratch/m2-price-history/issues/02-revision-ledger.md) 已驗證舊庫遷移、來源通知的截止時序及實際更正原件。其他來源的真實撤回仍依其票追蹤。
 
-[行情修訂 01](../.scratch/m2-market-revisions/issues/01-market-notices.md) 已驗證明示行情更正、撤回、重發、兩市原始日檔重播及整組還原。[行情修訂 02](../.scratch/m2-market-revisions/issues/02-exchange-evidence.md) 待交易所正式通知及對應原件。
+[行情修訂 01](../.scratch/m2-market-revisions/issues/01-market-notices.md) 已驗證明示行情更正、撤回、重發、兩市原始日檔重播及整組還原。另以合成通知驗證交易範圍型別錯誤及 JSON 解碼過深時的[失敗摘要與重送](../.scratch/m2-market-revisions/issues/01-market-notices.md#通知驗證失敗摘要補驗)。[行情修訂 02](../.scratch/m2-market-revisions/issues/02-exchange-evidence.md) 待交易所正式通知及對應原件。
 
 **工作：** 擴充現有upsert式ledger，使刪除／撤回／來源更正有明確事件；保存來源有效時間、觀察時間與本地登錄時間，不倒填過去已知狀態。
 

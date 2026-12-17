@@ -185,7 +185,11 @@ def register(args):
     if len(args.symbols) != 1 or not args.notice_evidence or args.unit_review:
         raise ValueError('a notice needs one symbol, an evidence file and any unit review in its manifest')
     symbol, day = args.symbols[0], args.expected_date
-    notice = strict_json(read_bytes(args.notice, MAX_NOTICE_BYTES))
+    body = read_bytes(args.notice, MAX_NOTICE_BYTES)
+    try:
+        notice = strict_json(body)
+    except RecursionError as exc:
+        raise ValueError('market notice exceeds JSON nesting limit') from exc
     validate_notice(notice, args.market, symbol, day)
     if bool(args.input) != (notice['action'] != 'withdraw'):
         raise ValueError('market notice replacement file required only for correct and republish')
