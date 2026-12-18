@@ -195,3 +195,20 @@ CSV 的金額尺度尚未完成真實下載與倍率核對，因此保留 `sourc
 金融監督管理委員會證券期貨局提供，分由證交所、櫃買中心供檔。
 手動擷取保留原件、收據、來源署名及條款連結，限[私有行情核對](MARKET_PRICES.md#手動核對兩市鉅額交易統計)。
 交易類別與市場統計不作獨立個股參考，未啟用自動擷取或再發布。
+
+## 歷史資料核對
+
+2026-12-18 核對 FinMind [服務說明](https://finmind.github.io/quickstart/)、
+[聲明](https://finmind.github.io/Disclaimer/)與[使用條款](https://finmind.github.io/PrivacyPolicy/)。
+本次僅手動查詢免費免登入的 `https://api.finmindtrade.com/api/v4/data`，
+留作私有研究核對，不納入政府開放資料登錄或公開再散布。
+資訊來源為臺灣證券交易所 TWSE、證券櫃檯買賣中心 TPEx，芬麥數據股份有限公司處理提供。
+
+- [日行情](https://finmind.github.io/tutor/TaiwanMarket/Technical/) 使用 `TaiwanStockPrice`。
+- [法人與資券](https://finmind.github.io/tutor/TaiwanMarket/Chip/) 使用
+  `TaiwanStockInstitutionalInvestorsBuySell`、`TaiwanStockMarginPurchaseShortSale`。
+- [月營收與季報](https://finmind.github.io/tutor/TaiwanMarket/Fundamental/) 使用
+  `TaiwanStockMonthRevenue`、`TaiwanStockFinancialStatements`、
+  `TaiwanStockBalanceSheet`、`TaiwanStockCashFlowsStatement`。
+
+使用方式見[指定期間的歷史資料擷取](FINANCIAL_CRAWLER.md#指定期間的歷史資料擷取)。
