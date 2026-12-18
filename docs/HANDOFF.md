@@ -17,7 +17,7 @@ Repository：`fastyangmh/stock-knowledge-graph`；工作分支沿用 `main`。�
 | 主題 | 已確認的方向 |
 | --- | --- |
 | 目標 | D：分階段整合金融知識探索、異常訊號發掘與量化研究 |
-| 運算與儲存 | Linux／NAS／Server 本地運算、SQLite 主資料庫、JSON 靜態展示 |
+| 運算與儲存 | WSL 本機運算及還原、SQLite 主資料庫、JSON 靜態展示 |
 | Python 環境 | uv 與 `uv.lock`；使用者曾以 Linux x86_64／Python 3.11.18／uv 0.13.6 測試較早版本 |
 | 語意模型 | 本地開源多語 Sentence Transformers；既有預設為 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
 | 網站 | Cytoscape.js 與 GitHub Pages；保持 `main / root` 分支式部署，不擅自改部署方式 |
@@ -41,7 +41,7 @@ Repository：`fastyangmh/stock-knowledge-graph`；工作分支沿用 `main`。�
 | 私有研究版本 | `local.research`、`research_history.py`；[私有研究](PRIVATE_RESEARCH.md) | 觀察ledger、獨立bundle、latest指標與跨版本快取；不是完整市場雙時間資料庫 |
 | 獨立研究提醒 | `alerts.py`、`alert_inputs.py`；[提醒規則](RESEARCH_ALERTS.md) | 2條價量、4條營收規則；未經真實績效校準 |
 | 歷史稽核與比較 | `local.bundle_audit`、`local.research_compare`、`local.research_archive`；[研究歷史](RESEARCH_HISTORY.md) | 比較已保存版本，明確區分缺漏／定義改變；非策略回測 |
-| 財務抽檢與備份 | `local.financial_review`、`local.backup`；[抽檢](FINANCIAL_REVIEW.md) | 已有精確差異與一致性備份工具；未完成真實財報抽檢／NAS復原演練 |
+| 財務抽檢與備份 | `local.financial_review`、`local.backup`；[抽檢](FINANCIAL_REVIEW.md) | [WSL 本機還原](DEVELOPMENT_BACKLOG.md#p0-03復原與備份)已驗，財報差異仍按來源追蹤 |
 | 事件後描述統計 | `local.event_study`、`event_outcomes.py`；[事件統計](EVENT_STUDY.md) | 凍結首次保存事件基準、分組分母與證據；目前只用展示圖內保存的數值 |
 | 網頁／私有預覽 | `index.html`、`history.html`、`event-study.html`、`js/`；[使用手冊](USER_MANUAL.md) | 股票池／搜尋／來源、兩類提醒、歷史及事件頁；私有頁由本機工具供應，不是公開後端 |
 
