@@ -27,6 +27,7 @@ from .core import ROOT
 from .news_index import check_market_evidence, news_reference
 from .dates import iso_date, timestamp
 from .market_units import apply_review
+from .offline_receipt import csv_records
 from .safety import exclusive_lock, guarded_private_path as _target
 from .http_evidence import ResponseBytes, body_metadata, capture_response, capture_failure_response
 from .collect_official import save_failure
@@ -49,7 +50,8 @@ FEEDS = {
         "columns": ("資料日期", "代號", "名稱", "開盤", "最高", "最低", "收盤", "成交股數", "成交金額", "成交筆數"),
     },
 }
-FIELDS = ("trade_date", "symbol", "name", "open", "high", "low", "close", "volume_shares", "turnover_raw", "trades")
+QUOTE_FIELDS = ("open", "high", "low", "close", "volume_shares", "turnover_raw", "trades")
+FIELDS = ("trade_date", "symbol", "name", *QUOTE_FIELDS)
 SCHEMA = """CREATE TABLE IF NOT EXISTS market_price_observations (
     source_id TEXT NOT NULL, market TEXT NOT NULL, symbol TEXT NOT NULL,
     trade_date TEXT NOT NULL, observed_at TEXT NOT NULL, raw_sha256 TEXT NOT NULL,
@@ -218,6 +220,52 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             "expected_date": expected_date, "raw_sha256": checksum,
             "universe_scope": "explicit_symbols_not_index_membership",
             "records": [records[key] for key in sorted(records)]}
+
+
+def quote_summary(body, feed, received_at, trade_date=None):
+    """Validate the full daily file before accepting an original or replaying a receipt."""
+    source = FEEDS[feed]
+    rows = csv_records(body, source['dataset_id'])
+    headers = [name.strip() for name in next(rows, [])]
+    columns = source['columns']
+    positions = {key: headers.index(name) for key, name in zip(FIELDS, columns)}
+    symbols = []
+    counts = dict(higher=0, equal=0, lower=0, missing=0)
+    for row in rows:
+        if not row:
+            continue
+        if len(row) != len(headers):
+            raise ValueError('incomplete market row')
+        fields = {key: row[i].strip() for key, i in positions.items()}
+        if trade_date is None:
+            trade_date = _date(fields['trade_date'])
+        symbol = fields['symbol']
+        if not symbol or not fields['name']:
+            raise ValueError('missing security identity')
+        if not re.fullmatch('[0-9]{4}', symbol):
+            continue
+        # Leave blank TWSE totals out of price ingestion. They are not zero trades.
+        if feed == 'twse' and not any(fields[key] for key in QUOTE_FIELDS):
+            counts['missing'] += 1
+        else:
+            symbols.append(symbol)
+    # normalize checks duplicate symbols and dates on ALL rows, including omitted ones.
+    prices = normalize(body, feed, symbols, trade_date, received_at)
+    for record in prices['records']:
+        if record['open'] is None or record['close'] is None:
+            counts['missing'] += 1
+            continue
+        opening, closing = Decimal(record['open']), Decimal(record['close'])
+        if not opening or not closing:
+            raise ValueError('expected positive opening and closing prices')
+        if closing > opening:
+            counts['higher'] += 1
+        elif closing < opening:
+            counts['lower'] += 1
+        else:
+            counts['equal'] += 1
+    comparable = counts['higher'] + counts['equal'] + counts['lower']
+    return dict(rows=prices['profile']['row_count'], trade_date=trade_date, counts=counts, comparable=comparable)
 
 
 class NoRedirect(HTTPRedirectHandler):

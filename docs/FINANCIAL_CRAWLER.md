@@ -10,6 +10,7 @@ uv run --locked python -m local.crawl_financial --datasets 11764 11373
 
 | 用途 | 可指定的資料集編號 |
 | --- | --- |
+| 上市、上櫃個股日報，供盤後分析 | [11549、11371](#兩市個股日報與盤後分析) |
 | 上市、上櫃本益比、殖利率、股價淨值比 | 11764、11373 |
 | 上櫃三大法人、融資融券 | 11856、11387 |
 | 上櫃融券與借券賣出餘額、成交量值，限私有查核 | [11632、17249](MARGIN_TRADING.md#上櫃融券與借券賣出交叉核對) |
@@ -58,6 +59,28 @@ uv run --locked python -m local.quarterly_import --dataset 91998 \
   --manifest "$batch/91998/manifest.json" --symbols "$symbol" \
   --output "local/private/$(basename "$batch")-91998.json"
 ```
+
+## 兩市個股日報與盤後分析
+
+```bash
+day=$(TZ=Asia/Taipei date +%F)
+report=$(uv run --locked python -m local.crawl_financial --datasets 11549 11371 --trade-date "$day") &&
+uv run --locked python -m local.daily_analysis --captures "$(dirname "$report")" --trade-date "$day" \
+  --output "local/private/preview-$(basename "$(dirname "$report")")"
+```
+
+前一命令成功才建立新的私有預覽。收盤前或休市時可能只有較早的原件，指定當天會拒絕。
+若要查核最新到件，可先省略爬蟲的 `--trade-date`，核對兩筆 `saved` 與相同
+`trade_date` 後再把該日期交給分析工具。不能指定日期回查舊檔。
+
+每個市場至少要有一筆能送入行情解析器的四位數代號。若上市所有四位數代號的
+開高低收、成交股數、金額與筆數全空，整檔拒收。已驗收的日報以 `comparable`
+標示開收皆可比的筆數。若某市場為零，例如上櫃全為四價缺漏且成交三欄明列零，
+會保留該市場的有效收據，分析會拒絕產生預覽。
+`rows` 為原件總列數，`counts` 只計四位數代號。開收比較按未還原價格計算，
+`higher`、`equal`、`lower` 都以當日開盤為基準。依[行情契約](MARKET_PRICES.md)
+將缺少開盤或收盤的代號計入 `missing`。已驗收的上市原件保留個別七欄全空的列，不能當零股。
+日曆用的 11370 與 11371 成交範圍待核，勿互換。詳見[來源說明](DATA_SOURCES.md#兩市個股日報)。
 
 ## 部署與還原
 

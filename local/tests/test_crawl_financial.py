@@ -104,6 +104,86 @@ class CrawlTests(unittest.TestCase):
     def crawl(self, *args):
         return main(['--root', str(self.root), '--datasets', *args])
 
+    def test_quote_receipts_feed_same_day_private_preview_without_reformatting(self):
+        from local.daily_analysis import main as preview
+        from local.tests.test_market_prices import fixture
+        self.reply_batch({'STOCK_DAY_ALL': self.responder(fixture().decode()),
+                          'stk_wn1430_result': self.responder(fixture('tpex').decode())})
+        self.assertEqual(self.crawl('11549', '11371'), 0)
+        batch, = self.root.glob('capture-*')
+        reports = json.loads((batch / 'report.json').read_bytes())
+        self.assertEqual([(r['id'], r['rows'], r['trade_date']) for r in reports],
+                         [(11549, 2, '2020-01-02'), (11371, 2, '2020-01-02')])
+        output = self.root / 'preview'
+        preview(['--captures', str(batch), '--trade-date', '2020-01-02', '--output', str(output)])
+        result = json.loads((output / 'manifest.json').read_bytes())['daily_analysis']
+        for market in ('twse', 'tpex'):
+            self.assertEqual(result[market], dict(higher=2, lower=0, missing=0, equal=0))
+
+    def test_quote_receipt_rejects_stale_second_day_and_keeps_verified_first_original(self):
+        from local.tests.test_market_prices import fixture
+        self.reply_batch({'STOCK_DAY_ALL': self.responder(fixture().decode()),
+                          'stk_wn1430_result': self.responder(fixture('tpex').decode().replace('1090102', '1090103'))})
+        self.assertEqual(self.crawl('11549', '11371', '--trade-date', '2020-01-02'), 2)
+        batch, = self.root.glob('capture-*')
+        self.assertTrue((batch / '11549' / 'manifest.json').is_file())
+        self.assertFalse((batch / '11371').exists())
+        self.assertEqual(json.loads((batch / 'report.json').read_bytes())[1]['reason'], 'unexpected_trade_date')
+
+    def test_quote_receipt_rejects_mixed_or_future_dates_duplicates_and_bad_width(self):
+        from local.tests.test_market_prices import fixture
+        text = fixture().decode()
+        for body in [text.replace('1090102', '29990102'), text.replace('1090102', '1090101', 1),
+                     text.replace('1001', '1000'), text + '1090102,1002\n',
+                     text.replace('10.10', '99'), text.replace('1001', 'NOT4').replace('1090102,NOT4', '1090103,NOT4')]:
+            self.reply(body)
+            self.assertEqual(self.crawl('11549'), 2)
+        self.assertFalse(list(self.root.glob('*/*/manifest.json')))
+        self.assertFalse(list(self.root.glob('*/*/*.response')))
+
+    def test_quote_receipt_counts_four_digit_scope_and_missing_prices_separately(self):
+        from local.tests.test_market_prices import fixture
+        twse = fixture().decode() + '1090102,1002,丙,,,,,,,\r\n1090102,00400X,範圍外,,,,,,,\r\n'
+        tpex = fixture('tpex').decode() + '1090102,1002,丙,----,----,----,----,0,0,0\r\n'
+        self.reply_batch({'STOCK_DAY_ALL': self.responder(twse), 'stk_wn1430_result': self.responder(tpex)})
+        self.assertEqual(self.crawl('11549', '11371'), 0)
+        report, = self.root.glob('*/report.json')
+        results = json.loads(report.read_bytes())
+        self.assertEqual([r['rows'] for r in results], [4, 3])
+        for item in results:
+            self.assertEqual(item['counts'], dict(higher=2, lower=0, equal=0, missing=1))
+
+    def test_quote_receipt_accepts_trade_date_formats_supported_by_market_ingestion(self):
+        from local.tests.test_market_prices import fixture
+        self.reply(fixture().decode().replace('1090102', '109/01/02'))
+        self.assertEqual(self.crawl('11549', '--trade-date', '2020-01-02'), 0)
+
+    def test_quote_receipt_rejects_empty_security_identity_before_scope_filter(self):
+        from local.tests.test_market_prices import fixture
+        for dataset, market in [('11549', 'twse'), ('11371', 'tpex')]:
+            for field in ('1001', '虛構乙'):
+                self.reply(fixture(market).decode().replace(field, ' '))
+                self.assertEqual(self.crawl(dataset), 2)
+        self.assertFalse(list(self.root.glob('*/*/*.response')))
+
+    def test_quote_receipt_reports_zero_comparable_when_all_otc_prices_missing(self):
+        from local.tests.test_market_prices import fixture
+        text = fixture('tpex', rows=[['1090102', '1000', '甲', '----', '----', '----', '----', '0', '0', '0']])
+        self.reply(text.decode())
+        self.assertEqual(self.crawl('11371'), 0)
+        report, = self.root.glob('*/report.json')
+        item, = json.loads(report.read_bytes())
+        self.assertEqual(item['comparable'], 0)
+        self.assertEqual(item['counts']['missing'], 1)
+        self.assertTrue((report.parent / '11371' / 'manifest.json').is_file())
+
+    def test_quote_receipt_does_not_accept_a_wholly_blank_listed_market(self):
+        from local.tests.test_market_prices import fixture
+        self.reply(fixture(rows=[['1090102', '1000', '甲', '', '', '', '', '', '', '']]).decode())
+        self.assertEqual(self.crawl('11549'), 2)
+        self.assertFalse(list(self.root.glob('*/*/manifest.json')))
+        self.assertFalse(list(self.root.glob('*/*/*.response')))
+
     def test_listed_blocks_group_by_date_and_locate_categories_without_inventing_counts(self):
         earlier = TWSE_BLOCKS.replace('1090103', '1090102').replace(',30,0.03,600,', ',3,0.03,60,')
         text = TWSE_BLOCK_HEADER + TWSE_BLOCKS + earlier

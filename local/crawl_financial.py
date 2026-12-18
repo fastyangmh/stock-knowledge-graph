@@ -16,7 +16,7 @@ from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
 from . import (announcement_import, block_trades, chip_import, dealer_summary, industry_import, institutional_import,
-               listed_margin, margin_import, market_activity, news_index, tpex_action_evidence, tpex_rankings, tpex_short_sales)
+               listed_margin, margin_import, market_activity, market_prices, news_index, tpex_action_evidence, tpex_rankings, tpex_short_sales)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -78,7 +78,12 @@ class Resource:
     max_bytes: int = MAX_RESPONSE
 
 
+QUOTE_FEEDS = {11549: 'twse', 11371: 'tpex'}
 RESOURCES = {
+    11549: Resource('twse_daily_11549', 'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data',
+                    reviewed_at='2026-12-18'),
+    11371: Resource('tpex_daily_11371', 'https://www.tpex.org.tw/web/stock/aftertrading/otc_quotes_no1430/'
+                    'stk_wn1430_result.php?l=zh-tw&se=EW&o=data', reviewed_at='2026-12-18'),
     6040: Resource(news_index.NEWS[6040], 'https://www.fsc.gov.tw/RSS/Messages?serno=201202290009&language=chinese',
                    reviewed_at='2026-12-17', format='xml'),
     11546: Resource(news_index.NEWS[11546], 'https://www.twse.com.tw/news/newsList?response=open_data',
@@ -224,7 +229,9 @@ def announcement_summary(dataset, manifest, body):
 
 
 def validate_csv(dataset, body, received, expected):
-    if dataset in DAILY_SUMMARIES:
+    if dataset in QUOTE_FEEDS:
+        summary = market_prices.quote_summary(body, QUOTE_FEEDS[dataset], received.isoformat())
+    elif dataset in DAILY_SUMMARIES:
         summary = DAILY_SUMMARIES[dataset](body)
     elif dataset in CHIP:
         summary = chip_summary(CHIP[dataset], body)

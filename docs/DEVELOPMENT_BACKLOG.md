@@ -69,11 +69,13 @@
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
 
+[M3-26 個股日報](../.scratch/m3-evidence-sources/issues/26-daily-quote-crawler.md) 已驗兩市同日收據至盤後分析及拒收舊檔。
+
 [M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。另驗[上櫃四價缺值](MARKET_PRICES.md#上櫃四價缺值)四日原件、混合選股、研究與還原。
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息、兩市開市佐證及鉅額交易統計後，手動爬蟲共支援 37 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
+另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息、兩市開市佐證、鉅額交易統計與兩市個股日報後，手動爬蟲共支援 39 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
