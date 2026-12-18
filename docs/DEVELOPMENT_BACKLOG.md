@@ -83,6 +83,8 @@
 
 ### P1-02｜單位、公告與人工抽檢
 
+[M3-25 歷史資料爬蟲](../.scratch/m3-evidence-sources/issues/25-history-crawler.md) 已驗兩市樣本七類私有原件，成交範圍與上游獨立性仍待核對。
+
 [M3-18 新聞來源與單位佐證](../.scratch/m3-evidence-sources/issues/18-unit-evidence.md) 已驗行情與月營收寫入檢查及早截止保護。
 
 [M1-09 行情單位與交易範圍抽檢](../.scratch/private-research-ready/issues/09-market-unit-review.md) 已驗收七欄工具與版本隔離。兩市場原日的尺度與獨立參考仍待補件。

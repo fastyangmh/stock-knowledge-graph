@@ -71,3 +71,31 @@ uv run --locked python -m local.quarterly_import --dataset 91998 \
 使用 `local.portable_backup create`，以 `--raw "$batch"` 一併收錄原件與收據。
 另列實際使用的正規化輸入、設定等。單獨複製 SQLite 會漏掉外部原件。
 封存沒有加密，請限制本機存取。還原後核對雜湊、SQLite 完整性、研究版本與引用。
+
+## 指定期間的歷史資料擷取
+
+`local.crawl_history` 手動讀取 [FinMind API](https://finmind.github.io/quickstart/)。
+先看[來源與授權邊界](DATA_SOURCES.md#歷史資料核對)。禁止夾帶個人持倉、憑證或私有研究名單。
+代號與期間會傳給供應商，請只選可公開查詢的樣本。以下為命令格式，代入各自選定的樣本與日期。
+
+```bash
+uv run --locked python -m local.crawl_history \
+  --symbols "$listed" "$otc" --start "$start" --end "$end" \
+  --datasets price revenue institutional margin income balance cashflow
+```
+
+- 四位數代號，日期格式 `YYYY-MM-DD`，起訖依供應商的 `date` 篩選，含首尾且不可晚於臺北今天。
+  只取所需表格。代號數乘表數最多 60，請勿併行。相鄰請求至少間隔 13 秒。
+- 固定 HTTPS，不跟轉址，每檔上限 8 MiB。連線錯誤、無效內容、認證、額度或存取限制
+  均停止後續請求，未送出的項目標記為 `skipped`。完整跑完且各項均成功才退出 0，失敗退出 2。
+- 預設每次新增 `local/private/history-captures/capture-*/`，成功的 `.response` 保存原始位元組。
+  能寫入時印出 `report.json` 路徑。重播前依請求清單逐一核對狀態、URL、大小與 SHA-256。
+  中斷時未完成的請求保留 `pending`。不可將缺檔或未回傳的交易日當作零。
+- `price` 檢查開高低收、量、額、筆數與價差。`institutional` 按日和法人名稱區分買進與賣出。
+  `margin` 檢查資券餘額、限額、異動與相抵數量。原單位不自動換算。
+- `revenue` 以 `revenue_year`、`revenue_month` 另列營收月份，和查詢日期分開。
+  若來源的 `create_time` 是空字串，收據以 `missing_create_time` 記錄筆數，保留原值。
+  `income`、`balance`、`cashflow` 按季末日和項目核對，保留原始科目與正負號。
+- 只記錄這次收到原件的時間。回補的日行情、營收或季報不能證明過去當天已知的版本。
+  單一供應商可能沿用交易所資料，數字相符仍須另驗獨立性、完整性、單位和修訂。
+  工具不寫研究庫、不觸發提醒、不匯出公開資料。
