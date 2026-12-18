@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | P0-01 | Python 3.11鎖定環境與真實模型重現 | WSL2 Linux 鎖定環境與真實模型已驗 | 開發者；可用套件／模型網路或已校驗快取 |
 | P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜、歷史與事件頁本輪已驗 | 開發／前端；P0-01可平行 |
-| P0-03 | SQLite、原始快照與NAS復原演練 | WSL2 同機跨實體磁碟還原已驗，NAS 待驗 | 維運；既有backup工具 |
+| P0-03 | SQLite 與原始快照的本機還原 | WSL2 本機已驗 | 維運；既有backup工具 |
 | P1-01 | 官方端點全檔下載與欄位契約 | 兩市核准來源已驗 | 資料工程；不依賴指數名單 |
 | P1-02 | 單位、來源與原始財報抽檢 | 月營收已抽檢，行情工具已驗收，原行情與其他報表仍待逐項驗收 | P1-01；資料工程＋領域核對 |
 | P1-03 | 季度三表／產業別財報適配 | 損益及資產負債各八組、現金流筆記及共庫樣本已驗，差異及缺件另追 | P1-01、P1-02；資料工程 |
@@ -41,7 +41,7 @@
 
 ### P0-01｜目標環境、依賴與真實模型
 
-[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。[M1-02 固定模型快取](../.scratch/private-research-ready/issues/02-real-model-cache.md) 已通過真實模型四個情境。[WSL2 Linux 重驗](../.scratch/wsl-acceptance/issues/01-linux-model.md) 已完成鎖定環境、固定模型下載及離線四情境重播。NAS 復原另依 P0-03 驗收。
+[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。[M1-02 固定模型快取](../.scratch/private-research-ready/issues/02-real-model-cache.md) 已通過真實模型四個情境。[WSL2 Linux 重驗](../.scratch/wsl-acceptance/issues/01-linux-model.md) 已完成鎖定環境、固定模型下載及離線四情境重播。本機還原見 P0-03。
 
 **工作：** 在乾淨Linux／Python 3.11環境執行 `uv sync --locked --extra dev` 及 `local.check --frontend`。核對pyproject裡兩處dev依賴定義；有必要才合併、重建lock並記錄相容性。以固定模型revision測第一次編碼、全快取、單文件修改與股票映射修改。
 
@@ -60,11 +60,12 @@
 
 [M5-02 整組封存及還原](../.scratch/m5-private-operations/issues/02-restore.md) 已在 WSL2 ext4 完成工程演練。
 [M5-05 來源收據](../.scratch/m5-private-operations/issues/05-receipts.md) 已驗新登錄的雜湊及大小格式。
-[M5-08 同機跨磁碟](../.scratch/m5-private-operations/issues/08-independent-media.md) 已在兩顆 NVMe 驗證合成資料的單庫與整組封存，整組還原至 ext4。NAS、跨機與斷電持久性未驗。
+[M5-08 同機跨磁碟](../.scratch/m5-private-operations/issues/08-independent-media.md) 已在兩顆 NVMe 驗證合成資料的單庫與整組封存，整組還原至 ext4。
+[M5-10 驗收範圍](../.scratch/m5-private-operations/issues/10-wsl-scope.md) 自 2026-12-18 起，復原目標限於 WSL 本機。NAS、異機與斷電還原已移出開發、驗收及發布條件。
 
-**工作：** 在實際Linux／NAS驗證backup/create/verify/restore，並覆蓋原始CSV、ledger、研究bundle與設定的獨立備份。DB備份不包含所有外部證據。
+**工作：** 在 WSL 本機驗證備份的 create、verify、restore，並覆蓋原始CSV、ledger、研究bundle與設定的獨立備份。DB備份不包含所有外部證據。
 
-**完成條件：** 目標須不存在、WAL已提交資料可還原、還原後整包audit與圖譜驗證通過；模擬寫入中止後舊成功版本仍可用。記錄檔案系統、備份去向與人工步驟；沒有實測就不宣稱斷電原子性。不得在真實主資料上做破壞性演練。
+**完成條件：** 目標須不存在、WAL已提交資料可還原、還原後整包audit與圖譜驗證通過；模擬寫入中止後舊成功版本仍可用。記錄檔案系統、備份去向與人工步驟。不得在真實主資料上做破壞性演練。
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
 
@@ -198,7 +199,7 @@
 
 ### P2-06｜儲存預算與封存
 
-[M5-01 唯讀盤點](../.scratch/m5-private-operations/issues/01-storage.md) 已驗證分類、配額、增長與研究引用。封存後的還原、事件引用重播及稽核已在 WSL2 驗證，同機兩顆實體磁碟已驗合成副本，NAS 仍由 P0-03 追蹤。
+[M5-01 唯讀盤點](../.scratch/m5-private-operations/issues/01-storage.md) 已驗證分類、配額、增長與研究引用。封存後的還原、事件引用重播及稽核已在 WSL2 驗證，同機兩顆實體磁碟已驗合成副本。
 
 **工作：** 建立只讀容量盤點、增長報告與封存dry-run，保留目前不自動刪資料的行為；區分DB、原始證據、研究bundle、備份與模型cache。
 

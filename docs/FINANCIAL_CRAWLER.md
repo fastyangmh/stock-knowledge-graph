@@ -2,7 +2,7 @@
 
 在 WSL 專案根目錄執行。先指定要取得的政府資料集，工具只連線至
 [來源登錄表](../local/official_datasets.json) 中經個別核對的 CSV 或 RSS XML。
-不需要 NAS、API 金鑰或台灣 50 名單。
+不需要 API 金鑰或台灣 50 名單。
 
 ```bash
 uv run --locked python -m local.crawl_financial --datasets 11764 11373
@@ -64,16 +64,10 @@ uv run --locked python -m local.quarterly_import --dataset 91998 \
 ```text
 官方清單或報表 → WSL 私有原件、收據 → 依資料集匯入 → 本機 SQLite 與研究版本 → 稽核、預覽
                │                         │
-               └──── 原件與設定、輸入 ────┴→ 一致性封存 → 驗證 → 選用的異機儲存
-                                                                 ↓
-                                      新主機空白目錄 ← 再次驗證封存
-                                             ↓
-                                     還原、重播與比對
+               └──── 原件與設定、輸入 ────┴→ 一致性封存 → 驗證 → 本機新目錄還原及重播
 ```
 
 工作庫與研究版本留在本機 ext4。依[整組備份流程](OPERATIONS.md)暫停寫入，
 使用 `local.portable_backup create`，以 `--raw "$batch"` 一併收錄原件與收據。
 另列實際使用的正規化輸入、設定等。單獨複製 SQLite 會漏掉外部原件。
-NAS 可存放已驗證的封存副本，讓工作主機損壞時仍可取回。不要同步使用中的資料庫。
-封存本身沒有加密，應限制存取並保留另一份離線副本。異機還原須實測檔案權限、
-雜湊、SQLite 完整性、研究版本與引用，並記錄還原耗時。WSL 同機演練仍無法證明 NAS 可復原。
+封存沒有加密，請限制本機存取。還原後核對雜湊、SQLite 完整性、研究版本與引用。

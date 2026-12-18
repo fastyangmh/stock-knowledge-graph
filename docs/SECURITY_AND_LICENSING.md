@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | HTML、CSS、JS、可公開的圖譜 JSON | GitHub 公開 Repository／Pages | 先驗證、確認來源與合法公開條件 |
 | SQLite、原始官方下載快照、正規化私有資料 | `local/private/` 或不追蹤的本地路徑 | 預設不公開，不以 Git 提交 |
-| Token、SSH key、憑證、模型存取權杖 | Linux/NAS 安全機制或環境變數 | 不寫進原始碼、README、log 或 `data/` |
+| Token、SSH key、憑證、模型存取權杖 | WSL 本機安全機制或環境變數 | 不寫進原始碼、README、log 或 `data/` |
 | 模型權重及本地 cache | 私有設備 | 不提交公開 Repository，留意模型授權 |
 
 **重要：** `.gitignore` 只是防止新檔被自動追蹤；如果敏感資料曾被 commit，還需要立即撤銷憑證並評估 Git 歷史曝光，不能只刪工作目錄的檔案。

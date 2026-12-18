@@ -34,7 +34,7 @@
 uv run --locked python -m local.preview --data-dir local/private/combined-preview --port 8765
 ```
 
-在同一台主機開啟 `http://127.0.0.1:8765/`，不修改公開 `data/`、不 commit 或 push。這個伺服器只提供圖譜及必要資產；不要使用通用根目錄 HTTP server 暴露私有 SQLite 或快照。限制與遠端 NAS 操作見 [前端與預覽](FRONTEND_AND_PREVIEW.md)。
+在同一台主機開啟 `http://127.0.0.1:8765/`，不修改公開 `data/`、不 commit 或 push。這個伺服器只提供圖譜及必要資產；不要使用通用根目錄 HTTP server 暴露私有 SQLite 或快照。本機限制與操作見 [前端與預覽](FRONTEND_AND_PREVIEW.md)。
 
 ## 尚未提供
 

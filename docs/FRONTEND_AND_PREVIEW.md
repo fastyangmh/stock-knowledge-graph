@@ -48,7 +48,7 @@ uv run --locked python -m local.pipeline validate --output local/private/combine
 uv run --locked python -m local.preview --data-dir local/private/combined-preview --port 8765
 ```
 
-在**同一台主機**的瀏覽器開啟 `http://127.0.0.1:8765/`；遠端 NAS 可使用你已有且獲授權的 SSH port forwarding，不要開放到網際網路。Ctrl-C 關閉。此工具只讀取一份已驗證、最多 64 MiB 的記憶體快照；更新匯出後須重啟以載入新版本。
+在**同一台主機**的瀏覽器開啟 `http://127.0.0.1:8765/`。僅限本機存取。Ctrl-C 關閉。此工具只讀取一份已驗證、最多 64 MiB 的記憶體快照；更新匯出後須重啟以載入新版本。
 
 僅允許首頁、CSS、必要 JS、manifest 與列出的 graph.json；沒有目錄列表，不服務 SQLite、原始快照、文件目錄或 Git 檔案。固定 bind `127.0.0.1`，並檢查 Host。這不是登入／權限系統：其他本機使用者仍可能讀取該埠。
 

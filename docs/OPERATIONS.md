@@ -2,7 +2,7 @@
 
 [文件中心](README.md) · [使用手冊](USER_MANUAL.md) · [資料管線](DATA_PIPELINE.md)
 
-> **目前部署決策：** GitHub Pages = `Deploy from a branch`／`main`／根目錄；Linux/NAS **手動執行，不安裝排程**。GitHub Actions 測試不會阻止另一個直接 push 到 `main` 的行為。
+> **目前部署決策：** GitHub Pages = `Deploy from a branch`／`main`／根目錄；WSL 本機**手動執行，不安裝排程**。GitHub Actions 測試不會阻止另一個直接 push 到 `main` 的行為。
 
 目前另有 [不依賴指數名單的私有研究入口](PRIVATE_RESEARCH.md)。下方正式雙來源發布條件仍適用，但不再阻塞自選股票的私有處理。
 
@@ -99,7 +99,7 @@ uv run --locked python -m local.publish
 - **JSON 驗證失敗：** 停止發布；重新產生或修復，勿手動繞過 `validate_release`。
 - **Git Push 失敗：** 本地資料 Commit 可能已存在。先檢查 `git log`、`git status`、分支狀態；勿 force push。
 - **已發布資料錯誤：** 以被核准的舊 JSON 版本或經審查的 Git revert 進行人工回復；回復後再驗證網站，不直接刪 SQLite。
-- **備份：** 正式使用前定義 SQLite 一致性備份、私有原始快照的離線／異地備份、空間與留存週期，並測試還原。程式的檔案 rename／鎖定不等於 NAS 斷電原子性或完整災難復原。
+- **備份：** 在 WSL 本機保留 SQLite 一致性備份及私有原始快照，規劃空間及留存週期，還原時使用新的目錄。
 
 ## 6. 安全邊界
 
@@ -164,7 +164,7 @@ uv run --locked python -m local.bundle_audit --root "$p/restore-01/runs"
 - 每筆行情觀察必須有相符的不可變收據，舊格式可用仍保存的最新報告佐證其中所列觀察。舊報告若已被覆蓋而無佐證，應先找回原件。修訂重送沿用首次登錄時間，但必須個別提供每版實際輸入。
 - 成功退出 0，驗證失敗退出 1，參數用法錯誤退出 2。封存目錄含 `manifest.json` 和 `payload/`。還原只展開 payload，含 `ledger.db`、`runs/`、`inputs/` 與選用的 `raw/`、`config/`、`events/`、`prices.db` 和 `prices/`。核對逐檔雜湊、SQLite 完整性、研究圖譜、ledger 截止重播及指定事件的輸入和結果。事件可早於後續研究版本。只重播所列報告，不能發現未提供的外部檔案或證明內容真偽。封存不含數位簽章或加密。
 - `create` 的 `--max-runs`、`--max-mib` 預設為 50、256，上限 500、4096，控制研究目錄稽核範圍。驗證與還原沿用清單內的預算。沿用 ledger 重播上限及單份 JSON 32 MiB 限制。失敗先查容量、連結、重名、暫存殘留、缺件及並行寫入。停止寫入後另選新位置重試，保留原件。
-- 實際部署應將整個封存目錄複製到受控獨立媒體，在該處重跑 verify，還原到空白位置，核對 latest、圖譜、事件與設定後才考慮人工切換。WSL2 ext4 測過已提交 WAL、寫入中斷與同名競爭。發布目錄需要檔案系統支援不覆寫的原子更名。NAS、跨機、斷電持久性和災難復原時間仍待實測。
+- 在 WSL 本機重跑 verify，將整組封存還原到不存在的新位置，核對 latest、圖譜、事件與設定後才考慮人工切換。WSL2 ext4 測過已提交 WAL、寫入中斷與同名競爭。發布目錄需要檔案系統支援不覆寫的原子更名。
 
 ### 同機跨磁碟複製與還原
 
@@ -180,7 +180,7 @@ uv run --locked python -m local.bundle_audit --root "$p/restore-01/runs"
    對來源與還原的 `--root` 指定相同的 `--as-of` 與研究設定，分別輸出至新檔再比對。
 
 [M5-08 演練](../.scratch/m5-private-operations/issues/08-independent-media.md) 僅涵蓋同機兩顆 NVMe。
-測試使用合成資料，正式資料的異機保存與切換仍須另驗權限、保存範圍及環境。
+此為同機合成資料演練。單一磁碟也可執行本機還原。
 
 ## 量測私有精確搜尋容量
 

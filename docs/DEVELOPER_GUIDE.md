@@ -4,7 +4,7 @@
 
 ## 環境與開始方式
 
-開發目標是 Linux/NAS、Python 3.11（`.python-version`）；`pyproject.toml` 允許 3.10–3.13。Python 套件以 uv 和使用者提交的 `uv.lock` 管理。從專案根目錄執行：
+開發與驗收環境是 WSL Linux、Python 3.11（`.python-version`）；`pyproject.toml` 允許 3.10–3.13。Python 套件以 uv 和使用者提交的 `uv.lock` 管理。從專案根目錄執行：
 
 ```bash
 uv python install 3.11
@@ -59,7 +59,7 @@ AI 協作採用 [Matt Pocock skills](agents/README.md)，專案入口為根目�
 - **前端：** 純邏輯放 `js/graph-utils.js`，DOM/請求放 `js/app.js`；測試舊 demo、缺少歸屬、搜尋、空狀態、失敗回復、晚到回應、來源文字與連結安全。
 - **發布：** GitHub Pages 仍從 main/root 發布，GitHub CI 不是強制發布閘門；未經人工核准不要更新金融資料。
 
-離線綠燈不代表官方 API、原生產 CDN、最新真實模型、資料授權或 NAS 災難復原已驗收。操作與回復見 [OPERATIONS](OPERATIONS.md)，安全界線見 [SECURITY_AND_LICENSING](SECURITY_AND_LICENSING.md)。
+離線綠燈不代表官方 API、原生產 CDN、最新真實模型或資料授權已驗收。操作與回復見 [OPERATIONS](OPERATIONS.md)，安全界線見 [SECURITY_AND_LICENSING](SECURITY_AND_LICENSING.md)。
 
 ## 歷史與抽檢測試
 
