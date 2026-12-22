@@ -128,3 +128,32 @@ test('daily percentages round half up without including missing quotes', () => {
   assert.deepEqual(U.dailyDistribution(counts),
     {total: 2000, higher: '0.4%', equal: '0.0%', lower: '99.7%'});
 });
+
+test('company graph supports search, separate peer metrics and paired source evidence',()=>{
+  const company = {market:'twse',sector:'電子',eps:0,yoy:null,source:91998,price:[],industry:[],semantic:[]};
+  const net = {as_of:'2026-12-22',quarter:'2026-09-30',month:'2026-11-30',days:['2026-12-14','2026-12-15',
+    '2026-12-16','2026-12-17','2026-12-18'],companies:{
+    '1101':{...company,name:'甲',semantic:[['1102',.95,0,1,'法說會']],price:[['1102',-.9]],industry:['1102']},
+    '1102':{...company,name:'乙'}}, documents:['1101','1102'].map((code,i)=>({
+      code,title:'法說會 '+code,row:2+i,at:'2026-12-21T08:30:00+08:00'}))};
+  const entries=U.companyEntries(net,'2026-12-18');
+  assert.equal(U.select(entries,'all','乙')[0].ticker,'1102');
+  assert.equal(U.networkCoverage(net),1);
+  assert.equal(U.companyHeadlines(net,'1102')[0].row,3);
+  assert.match(U.announcementLocator(net.documents[0]),/1101.*第 2 列/);
+  const result=U.companyGraph(net,entries[0]);
+  assert.deepEqual(result.edges.map(e=>e.relation),['semantic_similarity','industry','price_correlation']);
+  assert.equal(result.nodes.length,2);
+  assert.equal(result.edges[2].correlation,-.9);
+  assert.match(result.edges[0].description,/法說會 1101.*法說會 1102/s);
+  net.documents.reverse();
+  assert.throws(()=>U.companyGraph(net,entries[0]));
+});
+
+test('company selection checks date consistency and leads with a full ranking',()=>{
+  const net={days:['2026-12-21'], companies:{'1001':{name:'甲',semantic:[]},'1002':{name:'乙',semantic:[1,2,3]}}};
+  assert.throws(()=>U.companyEntries({...net,days:Array(5).fill('2026-12-21')},'2026-12-21'));
+  net.days=['2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-21'];
+  assert.throws(()=>U.companyEntries(net,'2026-12-20'));
+  assert.equal(U.companyEntries(net,'2026-12-21')[0].ticker,'1002');
+});

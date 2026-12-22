@@ -29,3 +29,26 @@
 .markets dd { margin:0 }
 .markets dd:first-of-type { font-size:clamp(1.25rem,3vw,1.85rem); font-weight:600 }
 #daily-analysis a { margin-right:.45rem }
+
+/* Company evidence and independent comparisons */
+.toolbar label[hidden] { display:none }
+.explorer .toolbar label { min-width:min(145px,100%); max-width:100% }
+.explorer .toolbar select { width:100%; min-width:0 }
+.explorer #daily-analysis { margin-top:2rem }
+#company-insights { scroll-margin-top:1rem; overflow-wrap:anywhere }
+#company-insights h2 { display:inline; margin-right:1rem }
+#company-insights .metrics { display:flex; flex-wrap:wrap; gap:1.5rem; margin:1rem 0 }
+.metrics strong { font-size:1.4rem; display:block; font-variant-numeric:tabular-nums }
+.metrics a,.metrics span { font-size:.86rem }
+.peer-grid { display:grid; gap:1rem; grid-template-columns:1.35fr 1fr 1fr }
+.peer-grid article { border:1px solid #34475d; border-radius:14px; padding:1rem; background:#101b2d; min-width:0 }
+.peer-grid h3 { margin:.15rem 0 }
+.peer-grid button { display:flex; justify-content:space-between; text-align:left; gap:.7rem; width:100%; margin:.6rem 0 }
+.peer-grid button:hover { background:#233c56; border-color:#91cfff }
+.peer-grid strong { white-space:nowrap; color:#76dfcb; font-variant-numeric:tabular-nums }
+.peer-grid details { margin:.3rem 0; padding:.4rem; border:none }
+.peer-grid details,.peer-grid a { font-size:.85rem; line-height:1.55 }
+.peer-grid summary { color:#d8b787 }
+.peer-grid details div { padding:.7rem 0 .1rem }
+.peer-grid details p { margin:0 }
+@media(max-width:930px){ .peer-grid {grid-template-columns:minmax(0,1fr)} }

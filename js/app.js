@@ -21,6 +21,7 @@
     graph = null; activePath = null; ui.fit.disabled = true; ui['graph-layout'].hidden = true;
     ui.details.replaceChildren(); element('h2', '詳細資訊', ui.details);
     ui.alerts.replaceChildren(); ui.alerts.hidden = true;
+    $('company-insights').replaceChildren(); $('company-insights').hidden = true;
   }
   function beginRequest() {
     if (controller) controller.abort();
@@ -83,10 +84,10 @@
   function showDetails(data) {
     ui.details.replaceChildren();
     element('h2', data.label || U.RELATIONS[data.relation] || data.relation || data.id, ui.details);
-    if (data.type === 'stock') {
+    if (data.type === 'stock' && !manifest.network) {
       const group = U.groupOf(data), badge = element('span', U.GROUPS[group], ui.details); badge.className = 'badge';
     }
-    const labels = {type:'類型',relation:'關係',score:'相似度（非報酬預測）',method:'計算方法',model_id:'模型識別',
+    const labels = {correlation:'報酬相關係數',type:'類型',relation:'關係',score:'相似度（非報酬預測）',method:'計算方法',model_id:'模型識別',
       as_of:'關聯計算時間',universe_as_of:'名單觀察日期',available_at:'資訊可得時間',published_at:'來源時間',
       description:'說明',evidence_ids:'證據文件 ID',universe_memberships:'股票池來源與生效日期',attribution:'來源署名',
       source_url:'資料集來源',license_url:'授權條款',trade_date:'行情交易日期',observed_at:'來源觀察時間',
@@ -116,6 +117,17 @@
             attribution:`名單日期：${membership.snapshot_date || node.universe_as_of || '未標示'}；網址是溯源，不代表公開使用權利已確認。`});
         }
       }
+    }
+    if (manifest?.network) {
+      const line = element('p','金融監督管理委員會證券期貨局 · 政府資料開放平臺 ',ui.sources);
+      safeLink(line,'https://data.gov.tw/license','政府資料開放授權條款第 1 版');
+      for (const [label,ids] of [['公司基本資料',[18419,25036]],['產業分類',[20756,20757]],
+        ['每日重大訊息',[18415,18418]],['月營收',[18420,56510]],['行情',[11549,11371]],
+        ['綜合損益表',[91998,94853,91995,92000,91996,94852,91999,92001]]]) {
+        const row=element('p',label+' ',ui.sources);
+        ids.forEach(id=>catalog(row,id,String(id)));
+      }
+      return;
     }
     const seen = new Set();
     for (const item of items) {
@@ -168,6 +180,102 @@
       }
     }
   }
+  const catalog = (container, id, label) => safeLink(container, 'https://data.gov.tw/dataset/'+id, label);
+  function openPeer(code) {
+    ui.search.value = '';
+    ui.universe.value = 'all';
+    renderList();
+    ui.stock.value = 'company:'+code;
+    ui.relation.value = 'all';
+    ui.stock.dispatchEvent(new Event('change'));
+    $('company-insights').scrollIntoView({block:'start'});
+  }
+  function showCompany(net, code) {
+    const panel = $('company-insights');
+    const {companies, documents, days} = net, row = companies[code];
+    const listed = row.market === 'twse';
+    panel.replaceChildren();
+    element('h2', code+' '+row.name, panel);
+    element('span', (listed?'上市':'上櫃')+' · '+row.sector, panel).className='badge';
+    const metrics = element('div', undefined, panel);
+    metrics.className = 'metrics';
+    const eps = element('div', undefined, metrics);
+    element('strong', row.eps ?? '缺值', eps);
+    if (row.source) catalog(eps,row.source,net.quarter+' 季報基本 EPS（原表值）');
+    else element('span','未取得本期 EPS',eps);
+    const sales = element('div',undefined,metrics);
+    element('strong',U.yoyLabel(row),sales);
+    catalog(sales,listed?18420:56510,net.month.slice(0,7)+' 營收年增率');
+    const list = element('div',undefined,panel);
+    list.className='peer-grid';
+    function column(kind,title,subtitle) {
+      const box=element('article',undefined,list);
+      box.dataset.kind=kind;
+      element('h3',title,box);
+      element('p',subtitle,box).className='note';
+      return box;
+    }
+    function peerButton(card,peer,metric) {
+      const button=element('button',undefined,card);
+      element('span',peer+' '+companies[peer].name,button);
+      element('strong',metric,button);
+      button.addEventListener('click',()=>openPeer(peer));
+    }
+    function headline(parent,doc) {
+      const line=element('div',undefined,parent);
+      catalog(line,companies[doc.code].market==='twse'?18415:18418,
+        U.announcementLocator(doc));
+      element('p',doc.title,line);
+    }
+    const semantic=column('semantic','公告語意相似','同主題公告主旨，取最高餘弦分數達 0.75 的前三家公司。');
+    const own=U.companyHeadlines(net,code);
+    if (!row.semantic.length) {
+      element('p',own.length?'這批資料沒有同主題且達 0.75 的其他公司。':'這批資料沒有可比較的公司公告。',semantic);
+      own.forEach(doc=>headline(semantic,doc));
+    }
+    row.semantic.forEach(([peer,score,i,j,topic],index)=>{
+      peerButton(semantic,peer,score.toFixed(3));
+      const detail=element('details',undefined,semantic);
+      detail.open=index===0;
+      const a=documents[i],b=documents[j];
+      element('summary','共同主題 · '+topic,detail);
+      headline(detail,a); headline(detail,b);
+    });
+    const industry=column('industry','同產業公司',net.quarter+' · 同類別按代碼列舉三家。分類無法證明供應鏈關係。');
+    for (const peer of row.industry) peerButton(industry,peer,companies[peer].market==='twse'?'上市':'上櫃');
+    if (!row.industry.length) element('p','未收錄其他同業。',industry);
+    catalog(industry,20756,'上市分類'); catalog(industry,20757,'上櫃分類');
+    const price=column('price','股價相關','依同業的開收報酬相關係數由高到低列前三名，正值同向、負值反向。');
+    for (const [peer,r] of row.price) peerButton(price,peer,'r '+r.toFixed(3));
+    if (!row.price.length) element('p','共同有效樣本不足或報酬無變化。',price);
+    element('p',days.length+' 個觀測日 · '+days.join('、'),price).className='note';
+    element('p','樣本短，極端值可能出於巧合。未還原收盤價除以開盤價減一，取 Pearson r。',price).className='note';
+    catalog(price,11549,'上市行情'); catalog(price,11371,'上櫃行情');
+    const foot=element('p',undefined,panel);
+    foot.className='note';
+    foot.append(net.as_of+' 擷取 · '+documents.length+' 則主旨 · 分數反映文字，制式公告也可能相似。選公司可切換，點圖中連線可查證據。 ');
+    safeLink(foot,'https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/'+net.model,
+      '多語 MiniLM · '+net.model.slice(0,7));
+    foot.append('資料整理自金融監督管理委員會證券期貨局開放資料。提供機關未替本分析背書。 ');
+    safeLink(foot,'https://data.gov.tw/license','政府資料開放授權條款第 1 版');
+    panel.hidden=false;
+  }
+
+  function configureExplorer(net) {
+    document.querySelector('footer').textContent=net?
+      '公告依發言時間標示，資料集可能更新。短期相關性不代表未來報酬。':
+      '相似度不等於因果、股價相關性或預期報酬。正式資料使用前須完成資料品質、日期及授權審查。';
+    document.body.classList.toggle('explorer',Boolean(net));
+    ui.universe.parentElement.hidden=Boolean(net);
+    $('stock-hint').hidden=Boolean(net);
+    $('subtitle').textContent=net?'臺股研究 · 上市與上櫃公司':'臺股金融研究 · 自選代碼／雙來源股票池';
+    document.querySelector('.notice').textContent=net?
+      '依公開資料整理。語意相似、產業分類與短期股價相關各自計算，無法推論因果或預測報酬。':
+      '公開網站的股票關聯圖使用示範資料。本站供研究使用，不提供買賣建議。';
+    if (net) $('source-panel').before($('daily-analysis'));
+    else document.querySelector('.toolbar').before($('daily-analysis'));
+  }
+
   function updateRelation() {
     if (!cy || !graph) return;
     const value = ui.relation.value;
@@ -176,7 +284,9 @@
   async function loadGraph(entry) {
     const req = beginRequest(); clearGraph(); showSources(); message(`正在載入 ${entry.label}…`);
     try {
-      const data = U.graph(await fetchJSON(U.graphPath(entry.path), req, entry.sha256), entry);
+      const net = manifest.network;
+      const data = net ? U.companyGraph(net,entry) :
+        U.graph(await fetchJSON(U.graphPath(entry.path), req, entry.sha256), entry);
       if (req.id !== requestID) return;
       if (typeof window.cytoscape !== 'function') throw new Error('Cytoscape 圖譜程式未載入；請檢查網路或 CDN 存取');
       graph = data; activePath = entry.path; ui['graph-layout'].hidden = false;
@@ -190,6 +300,12 @@
         ...data.nodes.map(n => ({data:{id:n.id,label:n.label || n.id,type:n.type || 'unknown'}})),
         ...data.edges.map(e => ({data:{id:e.id,source:e.source,target:e.target,relation:e.relation}}))
       ];
+      const layout = net ? {name:'preset',padding:52,positions:node=>{
+        if (node.id()==='stock:'+entry.stock_id) return {x:0,y:0};
+        const i=data.nodes.findIndex(n=>n.id===node.id())-1;
+        const angle=2*Math.PI*i/(data.nodes.length-1);
+        return {x:Math.cos(angle)*205,y:Math.sin(angle)*170};
+      }} : {name:'cose',animate:false,padding:40};
       cy = window.cytoscape({container:ui.cy,elements,style:[
         {selector:'node',style:{label:'data(label)','background-color':'#3986d8',color:'#e8eef7','font-size':11,'text-valign':'bottom','text-margin-y':7,width:34,height:34}},
         {selector:'node[type="stock"]',style:{'background-color':'#19b9a6',width:54,height:54,'font-weight':'bold'}},
@@ -197,15 +313,26 @@
         {selector:'node[type="financial"]',style:{'background-color':'#986de0'}},
         {selector:'node[type="market_price"]',style:{shape:'roundrectangle','background-color':'#3986d8'}},
         {selector:'node[type="financial_metric"]',style:{shape:'diamond','background-color':'#986de0'}},
-        {selector:'edge',style:{width:2,'line-color':'#6583aa','curve-style':'bezier','target-arrow-shape':'none',label:'data(relation)','font-size':9,color:'#9db0cc','text-rotation':'autorotate'}},
+        {selector:'edge',style:{width:2,'line-color':'#6583aa','curve-style':'bezier','target-arrow-shape':'none',label:edge=>U.RELATIONS[edge.data('relation')] || edge.data('relation'),'font-size':9,color:'#9db0cc','text-rotation':'autorotate'}},
         {selector:'edge[relation="contains"]',style:{'target-arrow-shape':'triangle','target-arrow-color':'#6583aa'}},
-        {selector:':selected',style:{'border-width':3,'border-color':'#fff','line-color':'#fff'}}
-      ],layout:{name:'cose',animate:false,padding:40}});
+        {selector:':selected',style:{'border-width':3,'border-color':'#fff','line-color':'#fff'}},
+        ...(net ? [
+          {selector:'node[id = "stock:'+entry.stock_id+'"]',style:{'background-color':'#e8b875',width:60,height:60}},
+          {selector:'edge[relation = "semantic_similarity"]',style:{'line-color':'#56d4bf'}},
+          {selector:'edge[relation = "price_correlation"]',style:{'line-color':'#e8b875'}}
+        ] : [])
+      ],layout});
       cy.on('tap','node,edge',evt => showDetails(original.get(evt.target.id())));
       ui.fit.disabled = false; updateRelation();
       const primary = data.nodes.find(n => n.id === 'stock:' + data.stock_id) || data.nodes.find(n => n.type === 'stock');
       if (primary) showDetails(primary);
-      showSources(); showAlerts();
+      showSources();
+      if (net) {
+        showCompany(net,entry.ticker);
+        message(entry.label+' · '+data.edges.length+' 條關聯');
+        return;
+      }
+      showAlerts();
       const group = U.groupOf(entry), date = entry.universe_as_of || '未標示';
       message(`${entry.label}｜${U.GROUPS[group]}｜名單日期：${date}｜節點 ${data.nodes.length} · 關係 ${data.edges.length}｜產生時間：${data.generated_at || manifest.generated_at || '未標示'}`);
     } catch (error) {
@@ -230,17 +357,27 @@
   async function loadManifest() {
     const req = beginRequest(); clearGraph(); manifest = null; ui.stock.replaceChildren(); ui.stock.disabled = true;
     showDailyAnalysis();
+    configureExplorer(null);
     ui.coverage.textContent = ''; ui.sources.replaceChildren(); message('正在載入股票索引…');
     try {
       const result = U.manifest(await fetchJSON('data/manifest.json', req));
       if (req.id !== requestID) return;
+      if (result.network) {
+        result.stocks = U.companyEntries(result.network,result.daily_analysis?.trade_date);
+      }
       manifest = result;
+      configureExplorer(result.network);
       showDailyAnalysis(result.daily_analysis);
       const counts = U.counts(result.stocks), previous = ui.universe.value; ui.universe.replaceChildren();
       for (const [value,label] of Object.entries(U.MODES)) { const option = element('option', `${label}（${counts[value]}）`, ui.universe); option.value = value; }
       ui.universe.value = Object.hasOwn(U.MODES, previous) ? previous : 'all';
       const dates = [...new Set(result.stocks.map(s => s.universe_as_of).filter(Boolean))].sort();
       ui.coverage.textContent = `已匯出主圖 ${counts.all} 檔｜臺灣50 ${counts.tw50} · 009816 ${counts.etf_009816} · 重疊 ${counts.both} · 未標示 ${counts.unknown}｜觀察日期：${dates.join('、') || '未標示'}${dates.length > 1 ? '（混合日期，不視為單一當日名單）' : ''}`;
+      if (result.network) {
+        ui.universe.value='all';
+        ui.coverage.textContent=result.network.as_of+' · '+counts.all+' 家公司 · '+
+          U.networkCoverage(result.network)+' 家有相似公告 · 依代碼或名稱搜尋';
+      }
       showSources(); renderList(true);
     } catch (error) {
       if (req.id !== requestID || error.name === 'AbortError') return;
