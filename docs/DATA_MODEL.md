@@ -123,3 +123,14 @@ erDiagram
 ## 私有歷史與比較契約（2026-11-16）
 
 研究bundle報告新增向後相容的`configuration`，保存計算模式、模型版本、門檻與展示政策。`research-catalog-1.0`是經整包稽核後的版本摘要；`research-comparison-1.0`記錄前後run-ID、截止時間、股票範圍及各自獨立的提醒狀態變化；`financial-review-1.0`是兩個正規化快照的數值差異報告。沒有新增SQLite schema或將歷史版本提交公開data/。詳見[歷史版本](RESEARCH_HISTORY.md)及[財務抽檢](FINANCIAL_REVIEW.md)。
+
+## 首頁個股關聯契約
+
+`data/manifest.json` 選配 `network` 時，首頁從同一份索引組裝公司圖；原有 stocks 與獨立示範圖留給舊讀者。見[來源與計算](PUBLIC_NETWORK.md)。
+`as_of` 是擷取日，`quarter` 和 `month` 分別為季報與月營收期末日。嚴格遞增的 `days` 至少五個共同觀測日，末日須等於 `daily_analysis.trade_date`。model 為固定多語模型的 revision。
+
+`companies` 以四位代碼索引。name、market、sector 為名稱、市場及分類。source 為綜合損益表目錄編號，eps 與 yoy 分別是基本每股盈餘原表值和營收年增百分比，缺值用 null。下列清單每家公司各至多三筆。
+
+- industry 列出同類別其他公司的代號，按代碼遞增。
+- price 的每列為 `[同業代碼, Pearson r]`，按未捨入的有號相關係數由大到小，輸出保留五位小數精度。
+- semantic 的每列為 `[對方代碼, 餘弦分數, 本方主旨索引, 對方主旨索引, 共同主題]`，按最高相似度遞減，平手按代碼。兩個索引皆從零起，指向 documents 中各自公司的 code、title、at（臺北發言時間）和 row（含表頭的來源 CSV 邏輯列號）。無證據時清單留空。

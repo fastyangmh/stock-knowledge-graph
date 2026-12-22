@@ -243,7 +243,7 @@
 
 ### REL-01｜正式公開
 
-[M5-09](../.scratch/m5-private-operations/issues/09-public-daily-analysis.md) 已驗收同交易日雙市場盤後分析的私有預覽與首頁顯示。公開資料維持示範，正式上線與部署後驗收待辦。
+[M5-09](../.scratch/m5-private-operations/issues/09-public-daily-analysis.md) 已驗收同交易日雙市場盤後分析的私有預覽與首頁顯示。兩市摘要已於 #84 上線。[M5-11 個股關聯圖](../.scratch/m5-private-operations/issues/11-evidence-graph.md) 新增可審查的索引與首頁查詢。資料批次與實站驗證分開記錄。
 
 **前置：** P0-02、P1-01、P1-02及所採用來源的權利／署名檢查；完成真實私有端到端驗收。
 

@@ -222,7 +222,7 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
             "records": [records[key] for key in sorted(records)]}
 
 
-def quote_summary(body, feed, received_at, trade_date=None):
+def quote_records(body, feed, received_at, trade_date=None):
     """Validate the full daily file before accepting an original or replaying a receipt."""
     source = FEEDS[feed]
     rows = csv_records(body, source['dataset_id'])
@@ -251,13 +251,27 @@ def quote_summary(body, feed, received_at, trade_date=None):
             symbols.append(symbol)
     # normalize checks duplicate symbols and dates on ALL rows, including omitted ones.
     prices = normalize(body, feed, symbols, trade_date, received_at)
+    return trade_date, prices, counts
+
+
+def open_close(record):
+    """One missing endpoint excludes the observation from both public calculations."""
+    if record['open'] is None or record['close'] is None:
+        return None
+    opening, closing = Decimal(record['open']), Decimal(record['close'])
+    if not opening or not closing:
+        raise ValueError('expected positive opening and closing prices')
+    return opening, closing
+
+
+def quote_summary(body, feed, received_at, trade_date=None):
+    trade_date, prices, counts = quote_records(body, feed, received_at, trade_date)
     for record in prices['records']:
-        if record['open'] is None or record['close'] is None:
+        pair = open_close(record)
+        if pair is None:
             counts['missing'] += 1
             continue
-        opening, closing = Decimal(record['open']), Decimal(record['close'])
-        if not opening or not closing:
-            raise ValueError('expected positive opening and closing prices')
+        opening, closing = pair
         if closing > opening:
             counts['higher'] += 1
         elif closing < opening:
