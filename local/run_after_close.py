@@ -42,7 +42,7 @@ def main():
         subprocess.run([sys.executable,"-m",*cmd],cwd=ROOT,check=True)
     if args.preview_output.resolve()==(ROOT/"data").resolve() or args.preview_output.resolve().is_relative_to((ROOT/"data").resolve()):
         raise ValueError("Preview output must not be the public data directory")
-    run("local.pipeline","all","--semantic","--input",str(args.input),
+    run("local.pipeline","all","--require-input-coverage","--semantic","--input",str(args.input),
         "--db",str(args.db),"--output",str(args.preview_output),
         "--universe",str(args.universe),"--as-of",current.date().isoformat(),
         "--lifecycle","--threshold","0.65",*extra)

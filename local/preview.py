@@ -7,6 +7,7 @@ Restart after regenerating JSON. Other local users can access this port.
 from __future__ import annotations
 import argparse
 import json
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -110,9 +111,11 @@ def server_from_files(files, *, port=8765, resolver=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-            self.end_headers()
-            if not head:
-                self.wfile.write(body)
+            # A browser can cancel a slow response after changing the selection.
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.end_headers()
+                if not head:
+                    self.wfile.write(body)
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 

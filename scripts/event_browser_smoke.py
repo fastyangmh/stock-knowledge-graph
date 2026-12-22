@@ -48,12 +48,12 @@ async def run(args):
         checks.append('usable/unavailable denominators visible, no zero average for missing samples')
         assert '後第5筆報價觀察' in content and '後3個曆月' in content
         checks.append('observation horizons not mislabeled as trading sessions')
-        await page.locator('#event-overview details summary').click()
+        await page.get_by_text('分析設定與資料限制', exact=True).click()
         assert '<img src=x' in await page.locator('#event-overview').inner_text()
         assert await page.locator('#event-overview img').count()==0 and not await page.evaluate('Boolean(window.injected)')
         checks.append('untrusted strings rendered as text; no HTML execution')
         section=page.locator('[data-event-category="monthly_revenue"]')
-        await section.locator('select').select_option(index=1)
+        await section.get_by_role('combobox', name='月營收提醒事件單一事件', exact=True).select_option(index=1)
         await section.locator('details').last.locator('summary').click()
         assert 'source_id' in await section.inner_text() or 'baseline' in await section.inner_text()
         checks.append('select individual event and inspect frozen baseline/follow-up evidence')
@@ -94,7 +94,13 @@ async def run(args):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--chromium',type=Path,required=True);p.add_argument('--report',type=Path,required=True)
-    args=p.parse_args();args.report=private_path(args.report);asyncio.run(run(args))
+    p.add_argument('--live-http', action='store_true', help='Use production private HTTP servers and native browser fetch')
+    args=p.parse_args();args.report=private_path(args.report)
+    if args.live_http:
+        from history_event_live_smoke import run_live
+        asyncio.run(run_live(args, 'event'))
+    else:
+        asyncio.run(run(args))
 
 
 if __name__=='__main__':main()

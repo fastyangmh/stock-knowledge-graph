@@ -9,7 +9,7 @@
 ## 系統概覽
 
 ```text
-核准資料 → Linux/NAS 本地 SQLite → Embedding/Top-K → 有限子圖 JSON
+核准資料 → WSL 本機 SQLite → Embedding/Top-K → 有限子圖 JSON
         → 私有預覽／人工核准 → GitHub Pages（main / root）
 ```
 

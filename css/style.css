@@ -13,3 +13,19 @@
 [data-study-group]{padding:.75rem;margin:.7rem 0;border:1px solid #33475e;border-radius:8px;overflow-wrap:anywhere}
 #event-results pre,#event-overview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto}
 #event-results select{max-width:100%;min-width:0;width:100%}#event-results details{margin:.5rem 0}#event-results summary{cursor:pointer;overflow-wrap:anywhere}
+
+#daily-analysis { margin-bottom:2rem; border-bottom:1px solid #34475d; padding-bottom:1rem }
+#daily-analysis h2,#daily-analysis h3 { display:inline-block; margin:0 1rem 0 0 }
+#daily-analysis time { color:#90d9fb; font-variant-numeric:tabular-nums }
+.markets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:1rem }
+.markets article { background:#101b2d; border:1px solid #34475d; border-radius:12px; padding:clamp(.8rem,2vw,1.5rem) }
+.markets .distribution { display:flex; height:.65rem; border-radius:5px; overflow:hidden; margin-top:1.2rem }
+.markets .higher { color:#ff9c92 }
+.markets .equal { color:#b6c5da }
+.markets .lower { color:#6bdbc4 }
+.markets .distribution span { background:currentColor }
+.markets dl { display:grid; grid-template-columns:repeat(3,1fr); margin:0; font-variant-numeric:tabular-nums }
+.markets dt { font-size:.85rem }
+.markets dd { margin:0 }
+.markets dd:first-of-type { font-size:clamp(1.25rem,3vw,1.85rem); font-weight:600 }
+#daily-analysis a { margin-right:.45rem }

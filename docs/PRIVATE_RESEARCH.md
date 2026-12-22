@@ -48,6 +48,7 @@ uv run --locked python -m local.research \
 
 ```text
 <run-id>/
+├── research-facts.json # 未裁剪、版本化的私有數值契約，不提供 HTTP
 ├── graph.db       # 當次隔離的衍生圖譜資料庫，不是原始資料庫
 ├── data/          # 完整可驗證的靜態圖譜（仍在 private 路徑）
 └── report.json    # 資料來源、截止時間、快照、統計、警告、SHA256
@@ -75,7 +76,7 @@ uv run --locked python -m local.preview \
 
 同一快照重跑不重複登錄；修訂追加新快照，不覆寫舊值。`--known-at` 是具時區的「本系統已知截止時間」，同時檢查 observed、recorded 與資料 available 時間。今天補匯入的舊檔不會變成系統昨天已知的證據。它不是完整市場歷史還原、退市資料庫或可直接宣稱無偏誤的回測引擎。
 
-同一時間互相矛盾的修訂、同一指標的多來源衝突會停止，需明確校對。檔案缺少紀錄不被解釋成刪除；目前 ledger 是 upsert 型觀察紀錄，尚未定義刪除／撤回事件。財務資料量以最多5000個快照、128 MiB replay 文字作防護，超限明確停止；尚未自動封存或清理。
+同一時間互相矛盾的修訂、同一指標的多來源衝突會停止，需明確校對。檔案缺少紀錄不被解釋成刪除；舊 ledger 將普通檔案視為新增或更新。啟用來源明示修訂後，可依來源版本與實際截止處理撤回。財務資料量以最多5000個快照、128 MiB replay 文字作防護，超限明確停止；尚未自動封存或清理。
 
 ## 快取、失敗與保存
 
@@ -97,7 +98,7 @@ uv run --locked python -m local.backup restore \
   --db local/private/restored-history.db
 ```
 
-使用 SQLite backup API 建立一致性單檔備份，含已提交 WAL 內容；驗證 SHA256、大小及 SQLite integrity。還原目標**必須不存在**，不提供覆寫／force。Linux/NAS 若不支援同檔案系統 hard link，還原會失敗，不降級成不安全覆寫。這個工具只備份 SQLite，**原始 CSV 快照、模型及憑證要另行備份**；未宣稱實測 NAS 斷電或異地復原。
+使用 SQLite backup API 建立一致性單檔備份，含已提交 WAL 內容；驗證 SHA256、大小及 SQLite integrity。還原目標**必須不存在**，不提供覆寫／force。WSL 本機若不支援同檔案系統 hard link，還原會失敗，不降級成不安全覆寫。這個工具只備份 SQLite，**原始 CSV 快照、模型及憑證要另行備份**。
 
 ## 價量及月營收研究提醒
 
@@ -106,3 +107,32 @@ uv run --locked python -m local.backup restore \
 ## 已儲存版本的稽核與比較
 
 執行`local.bundle_audit --root local/private/research-runs`確認整包資料，再以`local.research_archive --root local/private/research-runs`開啟本機歷史頁；不需要把私有輸出搬到公開data/。新版報告記錄計算設定，重用上一版快取前也先稽核manifest、圖譜及提醒。詳見[研究歷史](RESEARCH_HISTORY.md)與[財務抽檢](FINANCIAL_REVIEW.md)。
+
+## 完整數值契約
+
+新版 bundle 另保存 `research-facts.json`，包含 cutoff 的全部 replay 財務／籌碼與指定市場已保存行情歷史；展示名額不裁剪研究事實。保存前執行完整 audit，舊版仍標為 `display_graph_only`。欄位、時間語意、工作量限制與下游介面見[未裁剪研究事實契約](RESEARCH_FACTS.md)。
+
+## 來源明示更正、撤回與重新發布
+
+研究入口接受來源明確指出的版本變更。將通知輸入的 `source_revision`、`stocks`、單一 `sources` 與 `metadata.observed_at` 存成私有 JSON。在已備妥副本的本機 ledger 首次啟用時執行：
+
+```sh
+uv run --locked python -m local.research --input local/private/revision.json \
+  --symbols 1000 --history-db local/private/history.db \
+  --output-root local/private/runs --enable-source-revisions
+```
+
+通知使用 `schema_version=source-revision-1`。`action` 接受 `correct`、`withdraw` 或 `republish`。指定 `group`、`key`、`source_id`、`target_snapshot_sha256`、`effective_at`、`published_at`、`source_reference` 和 `evidence`。目標雜湊取自現行邏輯紀錄的版本；撤回後再發布時，指向該筆撤回通知。更正與重新發布須附同鍵替代列；撤回的通知不帶替代列。日期與時間須含時區，保留實際取得與本地登錄時點。
+
+| 輸入種類 | 邏輯鍵與範圍 |
+| --- | --- |
+| `financial_metrics` | 股票、指標、期末、期別。來源與原版本相符時才可更正或撤回。 |
+| `chip_metrics` | 股票、指標、交易日及既存資料的可選期別。依相同版本鏈與時間規則驗證。 |
+| `documents` | 文件識別值，保留原文件全部股票的範圍。 |
+| 獨立行情 SQLite | 使用[私有行情通知](MARKET_PRICES.md#行情來源明示更正撤回與重發)及獨立通知表。一般資料檔缺列不代表更正或撤回。 |
+
+啟用通知時，系統在同一 SQLite 交易中，檢查舊快照的 SHA256、原文、已知時間與正規化版本，再把 `user_version` 從 0 移至 1。預算為 5,000 快照、128 MiB 重播資料及單份 32 MiB。重送相同輸入只使用原登錄；矛盾來源會阻止該次研究更新。以 `--known-at` 重播可分別查閱生效前後結果。
+
+研究報告的 `quality.source_revisions` 記錄已套用的版本。完整通知封存在私有版本內的 `revisions/<SHA256>.json`，`local.bundle_audit` 核對引用、版本與可見事實。先前已保存的內嵌通知仍可稽核。對需保存公告原件的案件，完整的封存另含原公告、實收收據與定位。
+
+新寫入的修訂版本另在私有 `revision_parents/` 封存首次通知指向的正規化原件。稽核會核對其 SHA256、原邏輯鍵與原股票範圍；首次通知缺少父原件的舊版仍可讀取，稽核摘要列為 `unavailable_legacy`。使用新版稽核器讀取含父原件的版本。相同通知與替代列再次觀察時保留第一次觀察及登錄；實際來源或證據內容改變時仍須明示新版本。

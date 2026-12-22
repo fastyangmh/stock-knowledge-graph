@@ -13,13 +13,17 @@ import hashlib
 import json
 from pathlib import Path
 
+from .cashflow_notes import BALANCE_DATE_FIELDS, METRICS as CASHFLOW_METRICS, matches_note_period, report_basis
 from .collect_official import atomic_bytes
+from .dates import iso_date
+from .financial_definitions import RATE_UNITS, invalid_monthly_unit, financial_definition, unverified_definition
+from .quarterly_observations import CASHFLOW_VERSION, CASHFLOW_PREFIX
+from .quarterly_review import TWD_AMOUNT_SCALES
 from .research import guarded
 from .research_history import canonical, strict_json, validate_payload, validate_symbols, MAX_INPUT_BYTES
 
-VERSION = "financial-review-1.0"
+VERSION = "financial-review-1.1"
 MAX_ROWS = 20000
-UNKNOWN_UNITS = {None, "", "source_reported", "unknown", "unspecified"}
 KEYS = ("stock_id", "metric", "period_end", "period_type")
 
 
@@ -38,9 +42,36 @@ def tolerance(value):
 def _reference(row, sources):
     if row is None:
         return None
-    return {**{key: row.get(key) for key in (*KEYS, "value", "unit", "source_id", "available_at", "registered_at",
-                                          "statement_scope", "report_basis", "currency")},
+    dates = ("period_start", "instant_date") if row["metric"] in CASHFLOW_METRICS else ()
+    return {**{key: row.get(key) for key in (*KEYS, *dates, "value", "unit", "source_id", "available_at", "registered_at",
+                                          "statement_scope", "report_basis", "currency", "normalization_version", "normalization", "raw_value", "raw_unit")},
             "source_url": sources.get(row["source_id"], {}).get("url")}
+
+
+def cashflow_period_issue(first, second):
+    """The matching key fixes the end date, but not the start or the balance date."""
+    balance_field = BALANCE_DATE_FIELDS.get(first["metric"])
+    for row in (first, second):
+        try:
+            if iso_date(row.get("period_start")) > iso_date(row["period_end"]):
+                return "statement_definition_unverified"
+            if row["report_basis"] != report_basis(row["metric"]):
+                return "statement_definition_unverified"
+            if balance_field:
+                iso_date(row.get("instant_date"))
+            elif row.get("instant_date") is not None:
+                return "statement_definition_unverified"
+        except ValueError:
+            return "statement_definition_unverified"
+    if any(first.get(k) != second.get(k) for k in ("period_start", "instant_date")):
+        return "statement_definition_mismatch"
+    for row in (first, second):
+        if row.get("normalization_version") == CASHFLOW_VERSION or row["source_id"].startswith(CASHFLOW_PREFIX):
+            if not matches_note_period(row):
+                return "statement_definition_unverified"
+    if balance_field and first["instant_date"] != first[balance_field]:
+        return "statement_definition_unverified"
+    return None
 
 
 def review(left, right, symbols, *, absolute_tolerance="0", relative_tolerance="0", max_rows=MAX_ROWS):
@@ -50,11 +81,12 @@ def review(left, right, symbols, *, absolute_tolerance="0", relative_tolerance="
     if type(max_rows) is not int or not 1 <= max_rows <= MAX_ROWS:
         raise ValueError("invalid financial review row budget")
     sources = [{row["source_id"]: row for row in data.get("sources", [])} for data in (left, right)]
+    note_adapter = any(data["metadata"].get("adapter_version") == CASHFLOW_VERSION for data in (left, right))
     indexes = [defaultdict(list), defaultdict(list)]
     for data, index in zip((left, right), indexes):
         for row in data.get("financial_metrics", []):
             if row["stock_id"] in selected:
-                index[tuple(row[k] for k in KEYS)].append(row)
+                index[tuple(row[k] for k in KEYS)].append(financial_definition(row))
                 if len(index) > max_rows:
                     raise ValueError("financial review row budget exceeded")
     keys = sorted(set(indexes[0]) | set(indexes[1]))
@@ -73,15 +105,33 @@ def review(left, right, symbols, *, absolute_tolerance="0", relative_tolerance="
             row["status"] = "ambiguous_sources"
         else:
             first, second = a[0], b[0]
+            is_cashflow = key[1] in CASHFLOW_METRICS
             if any(value is not None and not isinstance(value, str) for value in (first.get("unit"), second.get("unit"))):
                 raise ValueError("financial unit must be text or null")
-            if first.get("unit") in UNKNOWN_UNITS or second.get("unit") in UNKNOWN_UNITS:
+            if unverified_definition(first.get("unit")) or unverified_definition(second.get("unit")):
                 row["status"] = "unit_unverified"
+            elif is_cashflow and any(
+                    r["unit"] not in TWD_AMOUNT_SCALES for r in (first, second)):
+                row["status"] = "unit_unverified"
+            elif any(invalid_monthly_unit(r["metric"], r.get("unit")) for r in (first, second)):
+                row["status"] = "unit_unverified"
+            elif first.get("unit") not in RATE_UNITS and any(
+                    unverified_definition(r.get("currency")) for r in (first, second)):
+                row["status"] = "currency_unverified"
             elif first.get("unit") != second.get("unit") or first.get("currency") != second.get("currency"):
                 row["status"] = "unit_or_currency_mismatch"
+            elif is_cashflow and first["currency"] != "TWD":
+                row["status"] = "unit_or_currency_mismatch"
+            elif first.get("normalization_version") != second.get("normalization_version"):
+                row["status"] = "normalization_version_mismatch"
+            elif is_cashflow and (
+                    (note_adapter and first.get("normalization_version") != CASHFLOW_VERSION)
+                    or (unverified_definition(first.get("normalization_version"))
+                        and any(r["source_id"].startswith(CASHFLOW_PREFIX) for r in (first, second)))):
+                row["status"] = "normalization_version_mismatch"
             elif key[3] not in ("month", "quarter", "year", "annual"):
                 row["status"] = "statement_definition_unverified"
-            elif key[3] in ("quarter", "year", "annual") and (
+            elif (
                     first.get("statement_scope") not in ("consolidated", "separate") or
                     second.get("statement_scope") not in ("consolidated", "separate") or
                     first.get("report_basis") not in ("single_period", "cumulative", "point_in_time") or
@@ -89,6 +139,8 @@ def review(left, right, symbols, *, absolute_tolerance="0", relative_tolerance="
                 row["status"] = "statement_definition_unverified"
             elif any(first.get(k) != second.get(k) for k in ("statement_scope", "report_basis")):
                 row["status"] = "statement_definition_mismatch"
+            elif is_cashflow and (issue := cashflow_period_issue(first, second)):
+                row["status"] = issue
             else:
                 x, y = Decimal(str(first["value"])), Decimal(str(second["value"]))
                 with localcontext() as context:

@@ -95,3 +95,21 @@ uv run --locked python -m local.pipeline validate --output local/private/preview
 ## 不依賴指數名單的現行入口
 
 上方 `--universe` 流程仍保留；現在也可 `local.official_import --symbols <代碼...> --as-of <實際快照日期>`。公司／月營收資料不再強制提供50檔名單。新版 adapter 為每筆財務指標保留 `source_id`，在 metadata 保存來源快照 SHA256／擷取時間；接續 `local.research` 產生私有版本。完整契約、行情驗證與重跑方式見 [PRIVATE_RESEARCH](PRIVATE_RESEARCH.md)。舊 `local.pipeline` 不會自動啟用新的 observation ledger，不要把兩個入口的歷史保證混為一談。
+
+### 公司與月營收的整批收集
+
+使用 `local.collect_official --symbols <股票代碼> ... --output-dir <私有目錄>` 核對各來源全檔、日期分布與指定股票覆蓋。公司出表日、營收資料年月與實際取得日分別保存。只有所有來源完成驗證後才更新 `retrieval_manifest.json`。失敗原因保存在同目錄的 `retrieval-failure-*.json`；可歸屬單一來源時另記 URL、狀態與捕獲內容。部分回應只記已取得片段的雜湊。
+
+從成功批次依序執行 `local.official_import`、`local.research --analysis none`、`local.bundle_audit`。來源實際取得日用於匯入的 `--as-of`。完整收據與正規化產物保存於私有目錄。
+
+### 行情全檔與失敗收據
+
+執行 `local.market_prices --market twse --symbols <股票代碼> ... --expected-date <交易日> --db <私有資料庫> --output <私有快照目錄>`。預期日期用於核對來源的全檔交易日。各次成功觀察另存以內容雜湊定名的收據，最新報告的 `receipt_path` 可定位該次版本。先前格式的最新報告仍然可讀。成功報告含全檔輪廓、所選股票的驗證結果及 HTTPS 回應資訊。使用 `--input` 重讀已保存檔案時會記錄為本機取得。錯誤收據另存於快照目錄。
+
+`local.research` 以 `--prices-db`、`--price-snapshots` 與 `--trade-date` 核對原件並附上行情；最後對新研究版本執行 `local.bundle_audit`。
+
+上櫃單市場驗收使用經核准的私有 registry，以 `local.collect_official --registry` 及 `local.official_import --registry` 取得對應公司的財務輸入；兩處傳入同一份 registry 和股票代碼。再用 `local.market_prices --market tpex` 取得固定日行情。執行 `local.research --price-market tpex`，並指定同一份 `--prices-db`、`--price-snapshots` 與原件日期 `--trade-date`，最後對該研究庫執行 `local.bundle_audit`。所選股票與市場須與財務輸入一致。[M1-07 驗收](../.scratch/private-research-ready/issues/07-tpex-market-source.md)
+
+## 月營收單位轉換
+
+`local.official_import --unit-evidence` 依來源、股票、月份及原件 SHA256 套用已核對的 TWD 仟元單位，保留原始數值與期間。範圍外的資料保留原單位。參考文件與獨立 ledger 的使用方式見[財務抽檢](FINANCIAL_REVIEW.md)。

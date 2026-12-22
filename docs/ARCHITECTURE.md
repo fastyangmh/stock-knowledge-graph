@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart LR
-  subgraph Local["Linux / NAS / Server（私有、手動執行）"]
+  subgraph Local["WSL 本機（私有、手動執行）"]
     Registry["資料集授權登錄<br/>official_datasets.json"]
     Collector["官方 CSV 擷取<br/>collect_official.py"]
     Adapter["日期與欄位映射<br/>official_import.py"]
@@ -74,7 +74,7 @@ flowchart LR
 
 - 精確相似度比較的運算量仍可能隨文件數量呈二次成長；有 `--max-pairs` 與 `--lookback-days`，**尚未實作 ANN**。
 - 本地 SQLite 保存歷史資料，但尚未具備完整的雙時間資料版本與歷史回測。
-- JSON 目錄替換有驗證、鎖及失敗回復機制，**不是斷電、NAS 或跨 SQLite/檔案系統的完整分散式交易**。
+- JSON 目錄替換有驗證、鎖及失敗回復機制，跨 SQLite 與檔案系統的寫入須分別驗證。
 - 前端尚無歷史時間軸、載入更多或即時查詢。
 
 進一步的需求取捨見 [System Design](SYSTEM_DESIGN.md)；操作方式見 [部署與維運](OPERATIONS.md)。

@@ -12,8 +12,9 @@ import json
 from pathlib import Path
 
 from .alerts import RULES
-from .bundle_audit import Bundle, audit_bundle, _require
+from .bundle_audit import Bundle, audit_bundle, catalog, _require
 from .dates import timestamp
+from .market_units import UNKNOWN, field_scopes
 from .research_history import canonical
 
 VERSION = "research-comparison-1.0"
@@ -40,6 +41,23 @@ def _sources(check):
     return sorted({(row.get("source_id") or "", row.get("source_url") or "") for row in check["evidence"]})
 
 
+def unknown_label(value):
+    return not isinstance(value, str) or value.strip().lower() in UNKNOWN
+
+
+def missing_market_basis(check):
+    """Legacy alerts must identify the market and, for closes, the price basis."""
+    required = ("market", "price_unit", "price_basis") if check["rule_id"] == "price_change" else ("market",)
+    for row in check["evidence"]:
+        for key in required:
+            value = row.get(key)
+            if key == "price_unit" and value == "source_reported":
+                continue
+            if unknown_label(value):
+                return True
+    return not check["evidence"]
+
+
 def _rule_diff(rule, before_report, before, after_report, after):
     result = {"rule_id": rule, "title": RULES[rule][1], "category": RULES[rule][0],
               "before": before, "after": after, "comparable": False,
@@ -56,13 +74,16 @@ def _rule_diff(rule, before_report, before, after_report, after):
         result.update(transition="definition_changed", reason="evidence_source_changed")
         return result
     if RULES[rule][0] == "price_volume" and before["status"] in EVALUATED and after["status"] in EVALUATED:
+        field = "close" if rule == "price_change" else "volume_shares"
+        units = ("price_unit", "price_currency", "price_basis") if field == "close" else ("volume_unit",)
         def identities(check):
-            return {(row.get("market"), row.get("price_unit"), row.get("price_basis")) for row in check["evidence"]}
+            return {(row.get("market"), row.get("normalization_version"), *(row.get(k) for k in units),
+                     field_scopes(row).get(field, row.get("trading_scope"))) for row in check["evidence"]}
         a_id, b_id = identities(before), identities(after)
-        if not a_id or not b_id or any(None in row for row in a_id | b_id):
+        if missing_market_basis(before) or missing_market_basis(after):
             result.update(transition="definition_unknown", reason="legacy_price_basis_not_recorded")
             return result
-        if a_id != b_id:
+        if a_id != b_id or len(a_id) != 1:
             result.update(transition="definition_changed", reason="price_basis_or_scale_changed")
             return result
     result["changed_fields"] = [key for key in sorted(set(before) | set(after))
@@ -100,7 +121,7 @@ def _element_diff(before, after, *, edge=False, limit=50):
             "details_truncated": any(n > limit for n in (len(added), len(removed), len(changed)))}
 
 
-def compare(before: Bundle, after: Bundle, *, detail_limit=50):
+def compare(before: Bundle, after: Bundle, *, detail_limit=50, price_review=False, action_manifests=()):
     _require(type(detail_limit) is int and 1 <= detail_limit <= 500, "invalid_detail_budget")
     _require(timestamp(before.report["known_at"]) <= timestamp(after.report["known_at"]), "before_cutoff_is_later_than_after")
     a, b = set(before.graphs), set(after.graphs)
@@ -133,6 +154,9 @@ def compare(before: Bundle, after: Bundle, *, detail_limit=50):
               "caveats": ["no_combined_score_or_buy_sell_instructions", "missing_data_does_not_mean_alert_resolved",
                           "graph_pruning_and_settings_can_change_visible_nodes", "local_hashes_are_not_digital_signatures",
                           "not_an_event_study_backtest_or_forecast_validation"]}
+    if price_review or action_manifests:
+        from .price_action_review import review_prices
+        result["price_review"] = review_prices(before, after, action_manifests)
     result["comparison_id"] = hashlib.sha256(canonical(result)).hexdigest()
     return result
 
@@ -142,8 +166,19 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--before", required=True, help="Saved run ID; no path or implicit latest")
     parser.add_argument("--after", required=True)
+    parser.add_argument("--price-review", action="store_true", help="Review original prices and action evidence for the saved trade dates")
+    parser.add_argument("--action-manifest", type=Path, action="append", default=[],
+                        help="Private data.gov.tw 11633 capture manifest; repeat for saved versions (implies --price-review)")
     args = parser.parse_args(argv)
-    result = compare(audit_bundle(args.root, args.before), audit_bundle(args.root, args.after))
+    before, after = audit_bundle(args.root, args.before), audit_bundle(args.root, args.after)
+    if any("manual_previous_run" in b.report for b in (before, after)):
+        # Individual file checks cannot establish publication after marker loss.
+        summary, bundles = catalog(args.root)
+        _require(summary["latest_valid"] and args.before in bundles and args.after in bundles,
+                 "invalid_manual_comparison")
+        before, after = bundles[args.before], bundles[args.after]
+    result = compare(before, after,
+                     price_review=args.price_review, action_manifests=args.action_manifest)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 

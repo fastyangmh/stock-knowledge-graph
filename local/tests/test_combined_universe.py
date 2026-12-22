@@ -241,20 +241,23 @@ class CombinedUniverseTests(unittest.TestCase):
             self.load()
 
     def test_official_import_passes_union_not_fixed_50(self):
-        selection = self.load()
-        adapter = Mock(return_value=self.payload(selection))
-        writer = Mock()
-        cli = isolated_cli("official_import", {
-            "local.safety": fake_module("local.safety", private_path=lambda p: p),
-            "local.collect_official": fake_module("local.collect_official", atomic_bytes=writer),
-            "local.official_adapter": fake_module("local.official_adapter", from_snapshots=adapter),
-        })
-        with redirect_stdout(io.StringIO()):
-            cli.main(["--universe", str(self.index), "--etf-holdings", str(self.holdings),
-                      "--universe-source", INDEX_URL, "--as-of", DAY, "--output", str(self.root / "input.json")])
-        self.assertEqual(len(adapter.call_args.args[2]), 70)
-        output = json.loads(writer.call_args.args[1])
-        self.assertEqual(output["metadata"]["research_universe"]["counts"]["overlap"], 10)
+        from local import official_import
+
+        expected = {f"TW:{i:04d}" for i in range(1000, 1070)}
+        destination = self.root / "input.json"
+        with patch.object(official_import, "from_snapshots", autospec=True,
+                          return_value=self.payload(self.load())) as adapter, redirect_stdout(io.StringIO()):
+            official_import.main(["--universe", str(self.index), "--etf-holdings", str(self.holdings),
+                                  "--universe-source", INDEX_URL, "--as-of", DAY,
+                                  "--output", str(destination)])
+
+        adapter.assert_called_once()
+        self.assertEqual(adapter.call_args.args[2], expected)
+        output = json.loads(destination.read_bytes())
+        self.assertEqual(len(output["stocks"]), 70)
+        self.assertEqual({row["stock_id"] for row in output["stocks"]}, expected)
+        self.assertEqual(output["metadata"]["research_universe"]["counts"],
+                         {"tw50": 50, "etf_009816": 30, "overlap": 10, "union": 70})
 
     def test_pipeline_all_uses_union_and_real_sqlite(self):
         selection = self.load()

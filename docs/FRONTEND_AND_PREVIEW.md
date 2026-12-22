@@ -30,6 +30,9 @@ TW50 指數成分股與 009816 ETF 普通股持股仍是兩個獨立來源；後
 - 初始化只讀索引及一個所選圖檔，不為股票池篩選一次下載全部圖譜。
 - 新圖有 SHA256 時，以 WebCrypto 驗證；需要 HTTPS 或瀏覽器信任的 localhost 安全環境。
 - 使用請求序號與 AbortController 防止舊回應蓋掉使用者最後選擇的股票。
+- 快速切換時，瀏覽器可能將上一個請求標成已取消。圖譜、歷史與事件頁共用的本機服務
+  在送出成功回應的標頭或內容時，遇到斷管或連線重設會結束該請求，仍可繼續操作。
+  若新選擇也載入失敗，請檢查頁面與終端訊息。解析器本身的例外仍會留下診斷。
 - 沒有匹配結果、HTTP 錯誤、非法圖譜或校驗失敗會清除舊圖，顯示可恢復的錯誤／空狀態。
 - 來源、條款、名單日期、模型與證據使用文字 DOM 顯示，只建立無憑證的 HTTPS 連結；不把輸入文字插成 HTML。
 - 「資料來源與使用條款」整合 manifest 及已載入圖譜的來源署名；**顯示欄位不等於已取得授權或完成法律審查**。
@@ -45,7 +48,7 @@ uv run --locked python -m local.pipeline validate --output local/private/combine
 uv run --locked python -m local.preview --data-dir local/private/combined-preview --port 8765
 ```
 
-在**同一台主機**的瀏覽器開啟 `http://127.0.0.1:8765/`；遠端 NAS 可使用你已有且獲授權的 SSH port forwarding，不要開放到網際網路。Ctrl-C 關閉。此工具只讀取一份已驗證、最多 64 MiB 的記憶體快照；更新匯出後須重啟以載入新版本。
+在**同一台主機**的瀏覽器開啟 `http://127.0.0.1:8765/`。僅限本機存取。Ctrl-C 關閉。此工具只讀取一份已驗證、最多 64 MiB 的記憶體快照；更新匯出後須重啟以載入新版本。
 
 僅允許首頁、CSS、必要 JS、manifest 與列出的 graph.json；沒有目錄列表，不服務 SQLite、原始快照、文件目錄或 Git 檔案。固定 bind `127.0.0.1`，並檢查 Host。這不是登入／權限系統：其他本機使用者仍可能讀取該埠。
 
@@ -71,3 +74,24 @@ uv run --locked python scripts/browser_smoke.py \
 需要先在執行環境具備 Playwright。受限環境可選 `--in-memory` 跑 about:blank DOM 與合成 fetch；它不測試真實 HTTP 導航，並因安全 context 限制略去 fixture 的可選 checksum。SHA256 分支由 Node 真實 WebCrypto 測試，HTTP 行為由 Python loopback 測試。不可把不同測試的通過合稱為已完成生產部署驗收。
 
 完整實測範圍見 [本次驗證紀錄](VERIFICATION-2026-11-16-FRONTEND.md)。
+
+### 圖譜真實瀏覽器驗收
+
+在已安裝 Playwright 的 Python 環境執行以下指令，並將 `--chromium` 設為已安裝的瀏覽器。這個模式從私有預覽載入合成圖譜，也會以唯讀方式開啟既有 Pages 示範。兩者皆驗證原 Cytoscape 3.30.4 CDN 的版本與 SHA256。
+
+```sh
+TMPDIR=/private/tmp python scripts/browser_smoke.py --live-cdn --chromium /path/to/chromium --report local/private/graph-live.json
+```
+
+報告分別記錄本機與 Pages 的 HTTP 回應、桌機／手機操作及頁面錯誤。版本不符、資料損壞、延遲及重新載入使用本機合成預覽。完整報告與截圖保存在指定的私有位置。
+
+### 歷史與事件頁真實 HTTP 驗收
+
+使用與圖譜相同的 Playwright 與 Chromium 環境，分別執行兩個入口。兩者都在臨時目錄由合成輸入建立研究資料，再開啟本機 HTTP 服務。歷史頁返回圖譜時需能讀取原 Cytoscape 3.30.4 CDN。
+
+```sh
+TMPDIR=/private/tmp python scripts/history_browser_smoke.py --live-http --chromium /path/to/chromium --report local/private/history-live.json
+TMPDIR=/private/tmp python scripts/event_browser_smoke.py --live-http --chromium /path/to/chromium --report local/private/event-live.json
+```
+
+省略 `--live-http` 可執行既有記憶體驗收。報告記錄瀏覽器、頁面、各情境及頁面錯誤，桌機與手機使用相同的兩個入口。

@@ -15,23 +15,23 @@
 
 | ID | 項目 | 狀態 | 主要相依／負責角色 |
 | --- | --- | --- | --- |
-| P0-01 | Python 3.11鎖定環境與真實模型重現 | 待驗收 | 開發者；可用套件／模型網路或已校驗快取 |
-| P0-02 | 實際瀏覽器與生產CDN版本驗收 | 待驗收 | 開發／前端；P0-01可平行 |
-| P0-03 | SQLite、原始快照與NAS復原演練 | 待驗收 | 維運；既有backup工具 |
-| P1-01 | 官方端點全檔下載與欄位契約 | 待驗收／可能需修復 | 資料工程；不依賴指數名單 |
-| P1-02 | 單位、來源與原始財報抽檢 | 待驗收 | P1-01；資料工程＋領域核對 |
-| P1-03 | 季度三表／產業別財報適配 | 待開發 | P1-01、P1-02；資料工程 |
-| P1-04 | 法人／融資融券等籌碼適配 | 待開發 | 逐資料集來源審核；資料工程 |
-| P1-05 | 重大訊息／新聞／產業證據 | 待開發 | 逐來源使用範圍；資料工程 |
-| P2-01 | 未裁剪、版本化的研究數值契約 | 待開發 | research／bundle／event介面；研究工程 |
-| P2-02 | 官方交易日曆與缺交易日辨識 | 待開發 | 權威日曆與P1-01；資料工程 |
-| P2-03 | 公司行為與明確價格基準 | 待開發 | 公司行為資料；研究工程 |
-| P2-04 | 修訂、撤回與完整時間語意 | 待開發 | 來源修訂規則；資料工程 |
-| P2-05 | 大規模量測與候選索引／ANN | 待開發 | 可重現負載與精確基準；開發者 |
-| P2-06 | 儲存盤點、封存與配額規劃 | 待開發；刪除待核准 | 維運＋使用者保存政策 |
-| P3-01 | 研究提醒的真實資料品質評估 | 待驗收／擴充 | P1-02、P2-02、P2-03；研究人員 |
-| P4A-01 | 事件描述統計完整性與樣本揭露 | 待開發／驗收 | P2-01、P2-02、P2-04；研究工程 |
-| OPS-01 | 手動更新整合、健康檢查與失敗報告 | 待開發 | 正式來源與私有流程；維運 |
+| P0-01 | Python 3.11鎖定環境與真實模型重現 | WSL2 Linux 鎖定環境與真實模型已驗 | 開發者；可用套件／模型網路或已校驗快取 |
+| P0-02 | 實際瀏覽器與生產CDN版本驗收 | 圖譜、歷史與事件頁本輪已驗 | 開發／前端；P0-01可平行 |
+| P0-03 | SQLite 與原始快照的本機還原 | WSL2 本機已驗 | 維運；既有backup工具 |
+| P1-01 | 官方端點全檔下載與欄位契約 | 兩市核准來源已驗 | 資料工程；不依賴指數名單 |
+| P1-02 | 單位、來源與原始財報抽檢 | 月營收已抽檢，行情工具已驗收，原行情與其他報表仍待逐項驗收 | P1-01；資料工程＋領域核對 |
+| P1-03 | 季度三表／產業別財報適配 | 損益及資產負債各八組、現金流筆記及共庫樣本已驗，差異及缺件另追 | P1-01、P1-02；資料工程 |
+| P1-04 | 法人／融資融券等籌碼適配 | 上櫃法人三日、資券五日、自營商彙總及融券與借券賣出對照已驗，上市、數量尺度、獨立抽檢與實際修訂待驗 | 逐資料集來源審核；資料工程 |
+| P1-05 | 重大訊息／新聞／產業證據 | 兩市公告、上櫃更名抽檢、單季產業分類及兩份新聞清單跨期變動已驗，明示修訂與其餘獨立對照待驗 | 逐來源使用範圍；資料工程 |
+| P2-01 | 未裁剪、版本化的研究數值契約 | 保存、稽核與分組事件讀者已通過工程驗收 | research／bundle／event介面；研究工程 |
+| P2-02 | 官方交易日曆與缺交易日辨識 | 指定期間兩市場真實私有整合驗收通過 | 權威日曆與P1-01；資料工程 |
+| P2-03 | 公司行為與明確價格基準 | 未還原價格的區間、證據及警告已驗收 | 公司行為資料；研究工程 |
+| P2-04 | 修訂、撤回與完整時間語意 | 正規化修訂及行情通知工程已驗，正式行情通知待補 | 來源修訂規則；資料工程 |
+| P2-05 | 大規模量測與候選索引／ANN | WSL 固定負載已量測，沿用精確模式 | 長文、其他主機與更大規模另測 |
+| P2-06 | 儲存盤點、封存與配額規劃 | 盤點、封存及 WSL 還原已驗，刪除待核准 | 維運＋使用者保存政策 |
+| P3-01 | 研究提醒的真實資料品質評估 | 三日行情與日曆補登已驗，長窗及修訂待補 | P1-02、P2-02、P2-03；研究人員 |
+| P4A-01 | 事件描述統計完整性與樣本揭露 | 分組、同日排除及第二筆到件後首筆穩定性已驗，第 5、20 筆、營收各期與修訂待驗 | P2-01、P2-02、P2-04；研究工程 |
+| OPS-01 | 手動更新整合、健康檢查與失敗報告 | WSL 兩市各兩個交易日已驗，長期到件另驗 | 正式來源與私有流程；維運 |
 | REL-01 | 正式金融資料公開發布 | 待核准及驗收 | 來源、資料品質、前端、發布檢查 |
 | REL-02 | 每交易日自動排程 | 暫緩／啟用待核准 | OPS-01、備份、穩定真實執行紀錄 |
 | HOLD-01 | TW50與009816真實名單 | 暫緩 | 各自的日期、取得方式與使用範圍 |
@@ -41,11 +41,16 @@
 
 ### P0-01｜目標環境、依賴與真實模型
 
+[M1-01 鎖定環境](../.scratch/private-research-ready/issues/01-locked-environment.md) 已在 macOS arm64 通過 Python 3.11 與 Node 完整檢查。[M1-02 固定模型快取](../.scratch/private-research-ready/issues/02-real-model-cache.md) 已通過真實模型四個情境。[WSL2 Linux 重驗](../.scratch/wsl-acceptance/issues/01-linux-model.md) 已完成鎖定環境、固定模型下載及離線四情境重播。本機還原見 P0-03。
+
 **工作：** 在乾淨Linux／Python 3.11環境執行 `uv sync --locked --extra dev` 及 `local.check --frontend`。核對pyproject裡兩處dev依賴定義；有必要才合併、重建lock並記錄相容性。以固定模型revision測第一次編碼、全快取、單文件修改與股票映射修改。
 
 **完成條件：** 留存Commit、Python／uv／Node版本、模型名稱與revision、所有exit code；全快取不載入模型、不掃配對，單文件改動只重編該篇，映射改動重建關係而不重編文本。使用真實模型與測試encoder的結果分別列出；缺網路不能把未執行標成通過。前端套件／模型需外部下載時遵守環境政策。
 
 ### P0-02｜真實前端與CDN驗收
+
+[M1-03 圖譜](../.scratch/private-research-ready/issues/03-graph-browser.md) 的 HTTP、原 CDN、桌機／手機及唯讀 Pages 已驗收。[M1-04 歷史與事件頁](../.scratch/private-research-ready/issues/04-history-event-browser.md) 的桌機與手機 HTTP 驗收已通過。
+[M1-14 預覽回應取消](../.scratch/private-research-ready/issues/14-preview-disconnect.md) 已驗回寫時中斷連線、後續請求及解析器診斷。
 
 **工作：** 使用網站固定的Cytoscape 3.30.4與真實HTTP／HTTPS回應，測圖譜、歷史、事件統計、手機介面、失敗恢復和WebCrypto雜湊。保留現有記憶體fixture作單元測試，但不能替代此項。
 
@@ -53,11 +58,24 @@
 
 ### P0-03｜復原與備份
 
-**工作：** 在實際Linux／NAS驗證backup/create/verify/restore，並覆蓋原始CSV、ledger、研究bundle與設定的獨立備份。DB備份不包含所有外部證據。
+[M5-02 整組封存及還原](../.scratch/m5-private-operations/issues/02-restore.md) 已在 WSL2 ext4 完成工程演練。
+[M5-05 來源收據](../.scratch/m5-private-operations/issues/05-receipts.md) 已驗新登錄的雜湊及大小格式。
+[M5-08 同機跨磁碟](../.scratch/m5-private-operations/issues/08-independent-media.md) 已在兩顆 NVMe 驗證合成資料的單庫與整組封存，整組還原至 ext4。
+[M5-10 驗收範圍](../.scratch/m5-private-operations/issues/10-wsl-scope.md) 自 2026-12-18 起，復原目標限於 WSL 本機。NAS、異機與斷電還原已移出開發、驗收及發布條件。
 
-**完成條件：** 目標須不存在、WAL已提交資料可還原、還原後整包audit與圖譜驗證通過；模擬寫入中止後舊成功版本仍可用。記錄檔案系統、備份去向與人工步驟；沒有實測就不宣稱斷電原子性。不得在真實主資料上做破壞性演練。
+**工作：** 在 WSL 本機驗證備份的 create、verify、restore，並覆蓋原始CSV、ledger、研究bundle與設定的獨立備份。DB備份不包含所有外部證據。
+
+**完成條件：** 目標須不存在、WAL已提交資料可還原、還原後整包audit與圖譜驗證通過；模擬寫入中止後舊成功版本仍可用。記錄檔案系統、備份去向與人工步驟。不得在真實主資料上做破壞性演練。
 
 ### P1-01｜正式來源全檔驗收（最高資料優先）
+
+[M3-26 個股日報](../.scratch/m3-evidence-sources/issues/26-daily-quote-crawler.md) 已驗兩市同日收據至盤後分析及拒收舊檔。
+
+[M1-05 公司／月營收](../.scratch/private-research-ready/issues/05-official-financial-sources.md) 已完成兩個上市來源的真實私有收集、匯入、研究及稽核。[M1-06 上市行情](../.scratch/private-research-ready/issues/06-twse-market-source.md) 的真實全檔至研究稽核亦已通過；[M1-07 上櫃來源](../.scratch/private-research-ready/issues/07-tpex-market-source.md) 已通過獨立財務、行情及單市場研究驗收。另驗[上櫃四價缺值](MARKET_PRICES.md#上櫃四價缺值)四日原件、混合選股、研究與還原。
+
+[M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
+已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
+另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息、兩市開市佐證、鉅額交易統計與兩市個股日報後，手動爬蟲共支援 39 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -67,11 +85,26 @@
 
 ### P1-02｜單位、公告與人工抽檢
 
+[M3-25 歷史資料爬蟲](../.scratch/m3-evidence-sources/issues/25-history-crawler.md) 已驗兩市樣本七類私有原件，成交範圍與上游獨立性仍待核對。
+
+[M3-18 新聞來源與單位佐證](../.scratch/m3-evidence-sources/issues/18-unit-evidence.md) 已驗行情與月營收寫入檢查及早截止保護。
+
+[M1-09 行情單位與交易範圍抽檢](../.scratch/private-research-ready/issues/09-market-unit-review.md) 已驗收七欄工具與版本隔離。兩市場原日的尺度與獨立參考仍待補件。
+
+[M1-13 兩市鉅額交易統計](../.scratch/private-research-ready/issues/13-block-trades.md) 已驗逐日加總與分類定位。上市成交金額差異及適用口徑仍待獨立佐證。
+
+[M1-08 月營收單位與獨立抽檢](../.scratch/private-research-ready/issues/08-financial-unit-review.md) 已驗收證據式換算、兩市場原件重播及企業揭露比較。
+
 **工作：** 對正式來源確認金額幣別／倍率、成交股數vs張數、交易範圍、合併vs個別報表、單季vs累計、公告vs觀察時間。以 `financial_review` 對獨立參考資料做抽檢，而不是拿同一份輸出互相比對。
 
 **完成條件：** 抽樣清單、原始來源、差異／容許誤差、單位結論與待解項均有記錄；差異報告不被當成成功驗收，零筆比較也不算成功。不明尺度仍保留 `source_reported`，不擅自乘1,000。轉成可比較單位時有明確版本、遷移與舊資料不可靜默混用測試。
 
 ### P1-03｜季度財報
+[M3-01 綜合損益表](../.scratch/m3-evidence-sources/issues/01-income.md) 與 [M3-02 資產負債表](../.scratch/m3-evidence-sources/issues/02-balance.md) 各完成四個資料集的私有重播及發行人抽檢。支援範圍見[季度財報](QUARTERLY_STATEMENTS.md)。[M3-03 現金流人工核對](../.scratch/m3-evidence-sources/issues/03-cashflow.md) 支援一家兩期。[M3-08 現金流原件及獨立佐證](../.scratch/m3-evidence-sources/issues/08-cashflow-sources.md)已核對[兩期工作簿及餘額時點](QUARTERLY_STATEMENTS.md#兩期現金流量表的匯出與逐欄抽檢)，匯出及保存範圍、獨立上游、實際更正及其他組合待核。
+[M3-19 損益表產業擴充](../.scratch/m3-evidence-sources/issues/19-income-sectors.md) 新增兩市證券期貨業、上市金控業與異業。27 家共 91 筆事實核回原檔，發行人抽檢 14 欄中 12 欄相符。[M3-20](../.scratch/m3-evidence-sources/issues/20-income-evidence.md) 已[核對收益與支出小計並重播三批原件](QUARTERLY_STATEMENTS.md#證券期貨業的收益差異與審閱截止)。兩筆收益差異仍待正式說明，四份上櫃空表仍待有效原件。
+[M3-21 資產負債表產業擴充](../.scratch/m3-evidence-sources/issues/21-balance-sectors.md) 同四組 27 家，核回 161 筆事實與一個缺值，發行人抽檢 19 欄相符。[M3-22](../.scratch/m3-evidence-sources/issues/22-balance-evidence.md) 追蹤四份上櫃空表及未佐證欄位。
+12 月 17 日完成[四組跨日重播](QUARTERLY_STATEMENTS.md#跨日重播資產負債表)，三個截止的相符審閱為 19、10、0 筆，12 版還原通過。四份空表仍缺公司及期別，一組每股淨值同值但合併範圍待證。
+[M3-09 三表與月營收共庫](../.scratch/m3-evidence-sources/issues/09-financial-ledger.md) 已驗兩市私有樣本的分批登錄、重播與還原。
 
 **工作：** 按市場×一般業／金融／保險等產業×資產負債／損益／現金流量表建立mapping；不可把保險業API當成全市場通用格式。每一實際採用資料集獨立核對使用條件。
 
@@ -79,11 +112,30 @@
 
 ### P1-04｜籌碼資料
 
+[M3-04 上櫃法人](../.scratch/m3-evidence-sources/issues/04-institutional.md) 已驗 11856 單日匯入、重播、稽核與還原。
+[M3-10 獨立抽檢、真實修訂與上市權利](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md) 已補驗兩日 92 檔與單日缺列重播，同源對照相符。獨立原件、實際修訂及上市使用條件仍待補。
+[自營商彙總表 11857](INSTITUTIONAL_TRADING.md#上櫃自營商彙總表與法人明細對照) 已驗私有取件及原值差異，另驗第三日 11856。彙總表金額無法佐證法人股數。
+[M3-05 上櫃融資融券](../.scratch/m3-evidence-sources/issues/05-margin.md) 已驗 11387 單日匯入、重播與法人共庫還原。
+[上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可私有擷取，已核對檔名產製日、空白及同源 API，交易日與數量定義仍待確認。
+[上櫃融資排行 20212、20213](MARGIN_TRADING.md#上櫃融資排行與餘額對照) 已驗兩份原件、同源 API、同日 11387 交集及整組還原。
+[上櫃融券與借券賣出](MARGIN_TRADING.md#上櫃融券與借券賣出交叉核對) 已驗 11632、17249 與 11387 同日原件。融券限額的差異保留，未變更單位。
+[M3-11 上市日期、單位及獨立核對](../.scratch/m3-evidence-sources/issues/11-margin-sources.md) 已驗 11387 [五個交易日與舊截止重播](MARGIN_TRADING.md#五日資券重播)。四段融資餘額差異依序為一、二、一、一筆，融券餘額全符。仍待差異說明、單位、獨立佐證與上市交易日依據。
+
 **工作：** 先選已確認可用的官方法人、融資融券等資料集；定義來源與欄位，不因第三方API存在就直接公開。
 
 **完成條件：** 市場、日期、買／賣／淨額、股／張、正負號及缺值都有契約；來源修訂與同日重跑冪等，數值節點不進文字Embedding。資料不足不推導新投資訊號；新增研究假說另外處理。
 
 ### P1-05｜重大訊息、新聞與產業證據
+
+[M3-06 每日重大訊息](../.scratch/m3-evidence-sources/issues/06-announcements.md) 已驗兩市單日普通公告與上櫃局部獨立對照。
+[M3-13 晚到舊檔回歸](../.scratch/m3-evidence-sources/issues/13-backfill-regression.md) 已分開核對可重播內容與每次輸出的時間。
+[M3-12 公告樣本](../.scratch/m3-evidence-sources/issues/12-announcement-samples.md) 已驗兩市第二批 192 筆與實際多股連結的早晚截止，另驗[兩家原名稱及三日同文公告](ANNOUNCEMENTS.md#更名前名稱與跨日同文公告)。已驗[兩市公告手動取件](ANNOUNCEMENTS.md#手動取得兩市原件)及還原。發言內容、時間的獨立查驗及正式修訂仍待補。
+[M3-07 產業分類](../.scratch/m3-evidence-sources/issues/07-industry.md) 已驗兩市 2026 年第三季及同源對照，
+[M3-15 產業樣本](../.scratch/m3-evidence-sources/issues/15-industry-samples.md) 已核對主檔日期與集保月表，上市缺列十個代號均見於 2026 年 11 月 TDR 月表。另以手動爬蟲驗兩市季表，兩次出表共同比對 1,988 家，八版研究還原通過。季表收錄範圍、同期獨立分類、跨期與明示通知仍待核對。
+[M3-24 公司主檔與季報混庫](../.scratch/m3-evidence-sources/issues/24-company-identity.md) 已修正同市場較晚季報覆蓋主檔來源與產業碼。兩市 1,988 家核回全名及簡稱，兩檔抽樣十一版還原通過。
+[M3-14 證交所新聞](../.scratch/m3-evidence-sources/issues/14-news-index.md) 已驗私有索引與同源對照，
+[M3-16 金管會新聞稿](../.scratch/m3-evidence-sources/issues/16-fsc-rss.md) 已驗私有 RSS 與雙來源重播，
+[M3-17 新聞樣本](../.scratch/m3-evidence-sources/issues/17-news-samples.md) 已驗四批清單、混合截止及[舊清單首次晚到](NEWS_INDEX.md#舊清單首次晚到)。第三批兩筆差異在第四次同源 API 取樣時已可核回，第四批另差一筆。另驗[第五批手動新聞清單](NEWS_INDEX.md#第五批新聞清單驗收)，兩批同日重播十版還原成功。差異成因、獨立佐證和正式通知待驗。
 
 **工作：** 優先官方可用公告／合法RSS等介面；逐來源區分可存欄位、全文、摘要、Embedding及公開顯示的範圍。保留穩定ID、來源、時間、版本及多股票對應。
 
@@ -93,6 +145,8 @@
 
 ### P2-01｜研究事實與展示裁剪分離（優先）
 
+[M2-11 保存與稽核](../.scratch/private-research-ready/issues/11-unpruned-facts.md) 已驗證兩種展示上限下的相同完整事實、行情原件重播、新舊版本及失敗保全。[M2-12 事件讀者與樣本揭露](../.scratch/private-research-ready/issues/12-event-fact-contract.md) 已通過雙展示上限、分組分母及實際瀏覽器驗收。
+
 **問題：** 事件工具目前只分析展示圖保存的數值，lifecycle裁剪會影響可用樣本；這不是完整研究資料集。
 
 **工作：** 設計版本化、不可變的未裁剪研究數值輸出，連結原始／正規化證據、觀察／登錄時間與schema；讓event分析讀此契約，展示圖仍保留既有大小限制。保持首次保存基準與首次後續值口徑。
@@ -101,11 +155,27 @@
 
 ### P2-02｜交易日完整性
 
+[交易日曆 06](../.scratch/m2-trading-calendar/issues/06-real-acceptance.md) 已整合兩市場的真實日曆、來源原件、已稽核行情與首次事件，核回早晚截止及各股分母。
+[兩市成交證據](CALENDAR_COVERAGE.md#手動取得兩市開市佐證)另驗手動擷取、同日兩批差異與判讀重播。
+
+[交易日曆 05](../.scratch/m2-trading-calendar/issues/05-tpex-evidence.md) 已核對上櫃交易規章、年度安排、封存公報與政府目錄成交日。
+
+[交易日曆 04](../.scratch/m2-trading-calendar/issues/04-twse-evidence.md) 已核對 TWSE 官方年度表、週期、成交日及早晚截止的原件重播。
+
+[交易日曆 03](../.scratch/m2-trading-calendar/issues/03-session-ordinal.md) 已驗證交易日及保存報價各自的序號、截止與缺值邊界。
+
+[交易日曆 02](../.scratch/m2-trading-calendar/issues/02-gap-evidence.md) 已通過停牌、無成交、缺檔與擷取失敗的逐股判讀及分母驗收。
+
+[交易日曆 01](../.scratch/m2-trading-calendar/issues/01-daily-coverage.md) 已通過合成日曆、已稽核行情及逐日分母的 CLI 驗收。
+
 **工作：** 串接權威日曆與例外休市資料，區分休市、停牌、無成交、抓取失敗及缺檔；用完整性報告決定能否稱為交易日序列。
 
 **完成條件：** 假日、臨時休市、跨年、停牌、延遲資料均有測試；日曆缺日期即停止相關判斷。只有連續性確實驗證後才增加「交易日」口徑，保留現有「觀察筆數」版本，不靜默改稱。
 
 ### P2-03｜公司行為與價格基準
+
+[價格歷史 01](../.scratch/m2-price-history/issues/01-price-action-review.md) 已以私有兩市場研究版本與官方保存原件重播區間證據，逐股列出端點及缺口。
+[上櫃除權息手動取件](PRICE_ACTION_REVIEW.md#手動取得上櫃除權息原件)已驗證兩日正例與保存後重播，缺列仍保留未知。
 
 **工作：** 查明除權息、分割／併股、減資及相關資料能否適用，保存未還原價格與轉換方法，禁止覆寫原始值。
 
@@ -113,17 +183,27 @@
 
 ### P2-04｜修訂與撤回
 
+[價格歷史 02](../.scratch/m2-price-history/issues/02-revision-ledger.md) 已驗證舊庫遷移、來源通知的截止時序及實際更正原件。其他來源的真實撤回仍依其票追蹤。
+
+[行情修訂 01](../.scratch/m2-market-revisions/issues/01-market-notices.md) 已驗證明示行情更正、撤回、重發、兩市原始日檔重播及整組還原。另以合成通知驗證交易範圍型別錯誤及 JSON 解碼過深時的[失敗摘要與重送](../.scratch/m2-market-revisions/issues/01-market-notices.md#通知驗證失敗摘要補驗)。[行情修訂 02](../.scratch/m2-market-revisions/issues/02-exchange-evidence.md) 待交易所正式通知及對應原件。
+
 **工作：** 擴充現有upsert式ledger，使刪除／撤回／來源更正有明確事件；保存來源有效時間、觀察時間與本地登錄時間，不倒填過去已知狀態。
 
 **完成條件：** 晚到舊檔不覆蓋新資料；來源缺一列不當作刪除；撤回可按截止時間重建；來源衝突不自行挑有利結果。既有歷史可讀，新的語意有migration與audit測試。
 
 ### P2-05｜容量量測與ANN評估
 
+[M5-03](../.scratch/m5-private-operations/issues/03-scale.md) 以固定離線模型、三語合成短文和 Chromium
+實測 32、128、512 份。兩輪冷熱共 12 版對精確全排序 recall 1，超額保留前版。
+採精確搜尋，未導入 ANN。[成本界線與重測條件](OPERATIONS.md#量測私有精確搜尋容量)。
+
 **工作：** 先量測真實／代表性資料的編碼時間、快取命中、配對CPU、記憶體、JSON大小與前端載入，再決定是否實作分群候選或ANN。現行O(NK)候選儲存不等於O(NK)計算。
 
 **完成條件：** 有固定seed／資料尺度／硬體／模型基準，候選結果與精確Top-K比較recall與分數誤差；低資料量保留精確模式，超額明確停止。新索引版本、增刪修訂、快取失效及相容性經測試；增加重大依賴／主機成本先評估，不默默換架構。
 
 ### P2-06｜儲存預算與封存
+
+[M5-01 唯讀盤點](../.scratch/m5-private-operations/issues/01-storage.md) 已驗證分類、配額、增長與研究引用。封存後的還原、事件引用重播及稽核已在 WSL2 驗證，同機兩顆實體磁碟已驗合成副本。
 
 **工作：** 建立只讀容量盤點、增長報告與封存dry-run，保留目前不自動刪資料的行為；區分DB、原始證據、研究bundle、備份與模型cache。
 
@@ -137,11 +217,15 @@
 
 **完成條件：** 每條規則有有效／無法計算分母、人工核對案例及誤報原因，不用「零提醒」掩飾沒資料。門檻只是可調研究設定，不把合成測試或樣本內結果稱為投資有效；需要新的標註標準／研究假說且會改變目標時才詢問。
 
+[M4-01](../.scratch/m4-research-quality/issues/01-alert-quality.md) 已提供逐規則報告、設定分組、首次與每次保存分母，WSL 已核對兩市各三日行情、一個月營收及一筆上櫃除權息正例，並[對照日曆補登前後的提醒與首筆交易日](RESEARCH_ALERTS.md#日曆補登前後核對)。長窗、真實修訂與誤報判讀留 [M4-03](../.scratch/m4-research-quality/issues/03-alert-samples.md)。
+
 ### P4A-01｜事件後描述統計擴充
 
 **工作：** 承接P2-01的完整數值契約，核查去重、事件實際保存時間、首次後續值、右設限、同股票事件重疊及自選股票／存活者偏誤；固定1／5／20筆觀察與1／3／6曆月等設定的版本。
 
 **完成條件：** 日期不足、尚未結束、不可比較與無樣本均保留分母；圖譜裁剪不影響新數值契約樣本；分組不能混來源／單位／定義；未來修訂不回寫基準。不新增勝率、交易成本、持有策略、alpha或因果宣稱。要改最終修訂口徑或研究目的時先評估並獨立版本，不能偷偷更換。
+
+**進度**　[M4-02](../.scratch/m4-research-quality/issues/02-event-cohorts.md) 已實作[事件追蹤與分組](EVENT_STUDY.md)，可追查每組樣本、右設限與同股重疊，支援既有報告重播。已驗同日報價排除及[首筆跨日報價](EVENT_STUDY.md#首筆跨日報價驗收)，三庫 17 個原事件、34 筆首期價量衡量核回原件。[新增較晚報價後](EVENT_STUDY.md#第二筆到件後核對首筆與截止)首筆不變，六個同日事件仍無後續報價。[M4-04](../.scratch/m4-research-quality/issues/04-event-samples.md) 保留真實多期核對。
 
 ## 5. 維運、發布與保留待辦
 
@@ -151,7 +235,15 @@
 
 **完成條件：** 不預設寫入公開data/，不自動git push；相同輸入可重跑、失敗保留舊成功pointer、分階段結果與來源日期明確。含節假日、部分來源失敗與重試測試。月營收非每日更新，不以「下載成功」當「今天有新報表」。通知管道可先輸出本地日誌；要外寄資料或接入私人帳戶再確認。
 
+**進度**　[M5-04](../.scratch/m5-private-operations/issues/04-manual-update.md) 已提供[手動更新入口](MANUAL_UPDATE.md)。兩市各自驗證已保存原件、線上擷取、重送及整組還原。兩批於同一天取得，已核對兩個交易日與同一營收月份，早截止重播通過。未證明每日穩定，也未啟用排程。
+
+[M5-06 手動盤後預覽](../.scratch/m5-private-operations/issues/06-preview-input.md) 已驗空輸入與缺股不再由舊庫補足。真實成分股仍依 HOLD-01 暫緩。
+
+[M5-07 聯集匯入回歸](../.scratch/m5-private-operations/issues/07-union-import-test.md) 已能單獨執行，使用合成名單核對私有輸出。
+
 ### REL-01｜正式公開
+
+[M5-09](../.scratch/m5-private-operations/issues/09-public-daily-analysis.md) 已驗收同交易日雙市場盤後分析的私有預覽與首頁顯示。公開資料維持示範，正式上線與部署後驗收待辦。
 
 **前置：** P0-02、P1-01、P1-02及所採用來源的權利／署名檢查；完成真實私有端到端驗收。
 

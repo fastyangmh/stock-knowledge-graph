@@ -24,8 +24,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 from .core import ROOT
+from .news_index import check_market_evidence, news_reference
 from .dates import iso_date, timestamp
-from .safety import exclusive_lock, private_path
+from .market_units import apply_review
+from .offline_receipt import csv_records
+from .safety import exclusive_lock, guarded_private_path as _target
+from .http_evidence import ResponseBytes, body_metadata, capture_response, capture_failure_response
+from .collect_official import save_failure
 
 MAX_BYTES = 20_000_000
 LICENSE_URL = "https://data.gov.tw/license"
@@ -45,7 +50,8 @@ FEEDS = {
         "columns": ("資料日期", "代號", "名稱", "開盤", "最高", "最低", "收盤", "成交股數", "成交金額", "成交筆數"),
     },
 }
-FIELDS = ("trade_date", "symbol", "name", "open", "high", "low", "close", "volume_shares", "turnover_raw", "trades")
+QUOTE_FIELDS = ("open", "high", "low", "close", "volume_shares", "turnover_raw", "trades")
+FIELDS = ("trade_date", "symbol", "name", *QUOTE_FIELDS)
 SCHEMA = """CREATE TABLE IF NOT EXISTS market_price_observations (
     source_id TEXT NOT NULL, market TEXT NOT NULL, symbol TEXT NOT NULL,
     trade_date TEXT NOT NULL, observed_at TEXT NOT NULL, raw_sha256 TEXT NOT NULL,
@@ -62,6 +68,11 @@ SELECT p.* FROM market_price_observations p WHERE NOT EXISTS (
 
 def encode_json(value) -> bytes:
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, indent=2) + "\n").encode("utf-8")
+
+
+def record_sha256(record):
+    from .research_history import canonical
+    return hashlib.sha256(canonical(record)).hexdigest()
 
 
 def source_info(feed: str) -> dict:
@@ -111,9 +122,15 @@ def _number(value: str, *, integer=False, missing=False):
     return format(number, "f")
 
 
-def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: str) -> dict:
+def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: str, *, unit_review=None) -> dict:
     source = source_info(feed)
     requested = _symbols(symbols)
+    if unit_review is not None:
+        from .research_history import MAX_INPUT_BYTES, canonical
+        # The attestation is stored independently with every selected observation.
+        canonical(unit_review, max_bytes=MAX_INPUT_BYTES // len(requested))
+        if isinstance(unit_review, dict) and news_reference(unit_review):
+            raise ValueError('news cannot support market unit evidence')
     target = iso_date(expected_date)
     observed = timestamp(observed_at)
     if target > observed.astimezone(ZoneInfo("Asia/Taipei")).date():
@@ -129,42 +146,126 @@ def normalize(body: bytes, feed: str, symbols, expected_date: str, observed_at: 
     if not headers or len(set(headers)) != len(headers) or not all(headers) or not set(columns).issubset(headers):
         raise ValueError("missing or duplicated official CSV columns")
     reader.fieldnames = headers
-    records = {}
-    for row in reader:
-        if None in row or any(v is None for v in row.values()):
-            raise ValueError("CSV row length differs from header")
-        mapped = {key: row[column].strip() for key, column in zip(FIELDS, columns)}
-        # The supplied date is a freshness assertion, never a relabelling operation.
-        if _date(mapped["trade_date"]) != expected_date:
+    rows = list(reader)
+    profile = {"columns": headers, "row_count": len(rows), "date_distribution": {},
+               "selected_symbol_rows": {symbol: 0 for symbol in sorted(requested)},
+               "missing_symbols": None, "profile_complete": False, "selected_value_validation": "not_run"}
+    mapped_rows = []
+    seen = set()
+    duplicate_symbols = set()
+    try:
+        for row in rows:
+            if None in row or any(v is None for v in row.values()):
+                raise ValueError("CSV row length differs from header")
+            mapped = {key: row[column].strip() for key, column in zip(FIELDS, columns)}
+            day = _date(mapped["trade_date"])
+            profile["date_distribution"][day] = profile["date_distribution"].get(day, 0) + 1
+            symbol = mapped["symbol"]
+            if symbol in seen:
+                duplicate_symbols.add(symbol)
+            seen.add(symbol)
+            if symbol in requested:
+                profile["selected_symbol_rows"][symbol] += 1
+                mapped_rows.append(mapped)
+        profile["missing_symbols"] = sorted(requested - seen)
+        profile["profile_complete"] = True
+        if duplicate_symbols:
+            raise ValueError("duplicate symbol in full source file")
+        if set(profile["date_distribution"]) != {expected_date}:
             raise ValueError("stale/mixed source date; refuse to relabel data")
-        symbol = mapped["symbol"]
-        if symbol not in requested:
-            continue
-        if symbol in records or not mapped["name"]:
-            raise ValueError("duplicate symbol or empty security name")
-        record = {"market": source["market"], "symbol": symbol, "name": mapped["name"], "trade_date": expected_date}
-        for key in ("open", "high", "low", "close"):
-            record[key] = _number(mapped[key], missing=True)
-        for key in ("volume_shares", "trades"):
-            record[key] = _number(mapped[key], integer=True)
-        record["turnover_raw"] = _number(mapped["turnover_raw"])
-        low, high = record["low"], record["high"]
-        for key in ("open", "high", "low", "close"):
-            value = record[key]
-            if value is not None and ((low is not None and Decimal(value) < Decimal(low))
-                                      or (high is not None and Decimal(value) > Decimal(high))):
-                raise ValueError("inconsistent OHLC range")
-        record.update(price_basis="source_unadjusted", price_unit="source_reported", turnover_unit="source_reported",
-                      missing_price_fields=[key for key in ("open", "high", "low", "close") if record[key] is None])
-        records[symbol] = record
-    if set(records) != requested:
-        raise ValueError("requested symbol coverage incomplete: " + ",".join(sorted(requested-set(records))))
-    return {"schema_version": "market-prices-1.0", "source": source,
+        if profile["missing_symbols"]:
+            raise ValueError("requested symbol coverage incomplete: " + ",".join(profile["missing_symbols"]))
+    except ValueError as exc:
+        exc.profile = profile
+        raise
+    checksum = hashlib.sha256(body).hexdigest()
+    records = {}
+    try:
+        for mapped in mapped_rows:
+            symbol = mapped["symbol"]
+            if not mapped["name"]:
+                raise ValueError("empty security name")
+            record = {"market": source["market"], "symbol": symbol, "name": mapped["name"], "trade_date": expected_date}
+            prices = ("open", "high", "low", "close")
+            # Only 11371's all-missing row with three explicit zero totals was verified.
+            missing_tpex_prices = (
+                feed == "tpex" and all(mapped[key] == "----" for key in prices)
+                and all(mapped[key] == "0" for key in ("volume_shares", "turnover_raw", "trades"))
+            )
+            for key in prices:
+                record[key] = None if missing_tpex_prices else _number(mapped[key], missing=True)
+            for key in ("volume_shares", "trades"):
+                record[key] = _number(mapped[key], integer=True)
+            record["turnover_raw"] = _number(mapped["turnover_raw"])
+            low, high = record["low"], record["high"]
+            for key in prices:
+                value = record[key]
+                if value is not None and ((low is not None and Decimal(value) < Decimal(low))
+                                          or (high is not None and Decimal(value) > Decimal(high))):
+                    raise ValueError("inconsistent OHLC range")
+            record.update(price_basis="source_unadjusted", price_unit="source_reported", turnover_unit="source_reported",
+                          missing_price_fields=[key for key in prices if record[key] is None])
+            if unit_review is not None:
+                record = apply_review(record, unit_review, source["source_id"], checksum, observed_at=observed_at)
+            records[symbol] = record
+    except ValueError as exc:
+        profile["selected_value_validation"] = "failed"
+        exc.profile = profile
+        raise
+    profile["selected_value_validation"] = "passed"
+    return {"schema_version": "market-prices-1.0", "source": source, "profile": profile,
+            "bytes": len(body), **body_metadata(body, source["resource_url"]),
             "observed_at": observed.isoformat(timespec="microseconds"),
             "observation_basis": "retrieved_or_imported_at_not_original_publication",
-            "expected_date": expected_date, "raw_sha256": hashlib.sha256(body).hexdigest(),
+            "expected_date": expected_date, "raw_sha256": checksum,
             "universe_scope": "explicit_symbols_not_index_membership",
             "records": [records[key] for key in sorted(records)]}
+
+
+def quote_summary(body, feed, received_at, trade_date=None):
+    """Validate the full daily file before accepting an original or replaying a receipt."""
+    source = FEEDS[feed]
+    rows = csv_records(body, source['dataset_id'])
+    headers = [name.strip() for name in next(rows, [])]
+    columns = source['columns']
+    positions = {key: headers.index(name) for key, name in zip(FIELDS, columns)}
+    symbols = []
+    counts = dict(higher=0, equal=0, lower=0, missing=0)
+    for row in rows:
+        if not row:
+            continue
+        if len(row) != len(headers):
+            raise ValueError('incomplete market row')
+        fields = {key: row[i].strip() for key, i in positions.items()}
+        if trade_date is None:
+            trade_date = _date(fields['trade_date'])
+        symbol = fields['symbol']
+        if not symbol or not fields['name']:
+            raise ValueError('missing security identity')
+        if not re.fullmatch('[0-9]{4}', symbol):
+            continue
+        # Leave blank TWSE totals out of price ingestion. They are not zero trades.
+        if feed == 'twse' and not any(fields[key] for key in QUOTE_FIELDS):
+            counts['missing'] += 1
+        else:
+            symbols.append(symbol)
+    # normalize checks duplicate symbols and dates on ALL rows, including omitted ones.
+    prices = normalize(body, feed, symbols, trade_date, received_at)
+    for record in prices['records']:
+        if record['open'] is None or record['close'] is None:
+            counts['missing'] += 1
+            continue
+        opening, closing = Decimal(record['open']), Decimal(record['close'])
+        if not opening or not closing:
+            raise ValueError('expected positive opening and closing prices')
+        if closing > opening:
+            counts['higher'] += 1
+        elif closing < opening:
+            counts['lower'] += 1
+        else:
+            counts['equal'] += 1
+    comparable = counts['higher'] + counts['equal'] + counts['lower']
+    return dict(rows=prices['profile']['row_count'], trade_date=trade_date, counts=counts, comparable=comparable)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -179,25 +280,14 @@ def fetch(feed: str) -> bytes:
         try:
             request = Request(info["resource_url"], headers={"Accept": "text/csv", "User-Agent": "StockKnowledgeGraph/0.3 (official open-data research)"})
             with opener.open(request, timeout=20) as response:
-                if int(response.headers.get("Content-Length", "0")) > MAX_BYTES:
-                    raise ValueError("market response exceeds size limit")
-                body = response.read(MAX_BYTES+1)
-                if len(body) > MAX_BYTES:
-                    raise ValueError("market response exceeds size limit")
-                return body
+                return capture_response(response, info["resource_url"], MAX_BYTES)
         except HTTPError as exc:
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                exc.response_body = capture_failure_response(exc, info["resource_url"], MAX_BYTES)
                 raise
             retry = (exc.headers or {}).get("Retry-After", "")
             time.sleep(min(int(retry), 30) if retry.isdigit() else 2**attempt)
     raise AssertionError("unreachable")
-
-
-def _target(path) -> Path:
-    original = Path(path).absolute()
-    if original.is_symlink() or any(parent.is_symlink() for parent in original.parents):
-        raise ValueError("symlink output is not allowed")
-    return private_path(original)
 
 
 def _atomic(path: Path, content: bytes) -> None:
@@ -215,7 +305,7 @@ def _atomic(path: Path, content: bytes) -> None:
             temporary.unlink()
 
 
-def store(conn, payload, acquisition: str) -> int:
+def store(conn, payload, acquisition: str, *, snapshot_dir=None) -> int:
     """Append observations atomically; caller commits. Never replace older evidence."""
     if acquisition not in ("https_download", "local_file_unverified"):
         raise ValueError("unknown acquisition mode")
@@ -225,7 +315,9 @@ def store(conn, payload, acquisition: str) -> int:
     try:
         conn.execute(SCHEMA)
         conn.execute(LATEST_VIEW)
+        has_notices = conn.execute("SELECT 1 FROM sqlite_master WHERE name='market_price_notices'").fetchone()
         for record in payload["records"]:
+            check_market_evidence(record, source, payload['raw_sha256'])
             key = (source["source_id"], record["symbol"], record["trade_date"], payload["observed_at"])
             facts = (payload["raw_sha256"], encode_json(record).decode(), encode_json(source).decode(), acquisition)
             prior = conn.execute("SELECT raw_sha256,record_json,source_json,acquisition FROM market_price_observations WHERE source_id=? AND symbol=? AND trade_date=? AND observed_at=?", key).fetchone()
@@ -235,6 +327,9 @@ def store(conn, payload, acquisition: str) -> int:
                 continue
             conn.execute("INSERT INTO market_price_observations VALUES(?,?,?,?,?,?,?,?,?)",
                          (source["source_id"], source["market"], record["symbol"], record["trade_date"], payload["observed_at"], *facts))
+            if has_notices:
+                from .market_notices import check_ordinary_import
+                check_ordinary_import(conn, key, snapshot_dir)
             added += 1
         conn.execute("RELEASE prices")
     except BaseException:
@@ -244,9 +339,9 @@ def store(conn, payload, acquisition: str) -> int:
     return added
 
 
-def ingest(body: bytes, feed: str, symbols, expected_date: str, *, db, output, observed_at: str, acquisition: str) -> dict:
+def ingest(body: bytes, feed: str, symbols, expected_date: str, *, db, output, observed_at: str, acquisition: str, unit_review=None) -> dict:
     # Validate every selected row before creating a DB, snapshot or successful report.
-    payload = normalize(body, feed, symbols, expected_date, observed_at)
+    payload = normalize(body, feed, symbols, expected_date, observed_at, unit_review=unit_review)
     destination, database = _target(output), _target(db)
     if database == destination or database.is_relative_to(destination):
         raise ValueError("database and snapshot directories must be separate")
@@ -265,15 +360,23 @@ def ingest(body: bytes, feed: str, symbols, expected_date: str, *, db, output, o
         conn = sqlite3.connect(database)
         try:
             conn.execute("BEGIN IMMEDIATE")
-            added = store(conn, payload, acquisition)
+            added = store(conn, payload, acquisition, snapshot_dir=destination)
+            payload.update(acquisition=acquisition, snapshot_path=raw.relative_to(destination).as_posix())
+            receipt_bytes = encode_json(payload)
+            receipt_hash = hashlib.sha256(receipt_bytes).hexdigest()
+            receipt = _target(destination / "receipts" / (receipt_hash + ".json"))
+            if receipt.exists():
+                if receipt.read_bytes() != receipt_bytes:
+                    raise ValueError("immutable observation receipt was changed")
+            else:
+                _atomic(receipt, receipt_bytes)
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
         finally:
             conn.close()
-        payload.update(acquisition=acquisition, inserted_observations=added,
-                       snapshot_path=raw.relative_to(destination).as_posix())
+        payload.update(inserted_observations=added, receipt_path=receipt.relative_to(destination).as_posix())
         _atomic(report, encode_json(payload))
     return payload
 
@@ -286,6 +389,10 @@ def main(argv=None):
     parser.add_argument("--input", type=Path, help="Offline CSV copy instead of any network request (unverified origin)")
     parser.add_argument("--db", type=Path, default=ROOT/"local/private/market-prices.db")
     parser.add_argument("--output", type=Path, default=ROOT/"local/private/market-prices")
+    parser.add_argument("--unit-review", type=Path, help="Explicit snapshot-bound unit review; use a separate DB for a new definition")
+    parser.add_argument("--notice", type=Path, help="Reviewed private market-notice-1.0 manifest")
+    parser.add_argument("--notice-evidence", type=Path, help="Original notice bytes identified by the manifest")
+    parser.add_argument("--known-at", help="Read-only historical replay, including visible notice evidence")
     args = parser.parse_args(argv)
     # Fail before network or disk IO for invalid selection/date/output paths.
     _symbols(args.symbols)
@@ -293,14 +400,48 @@ def main(argv=None):
         parser.error("--expected-date is in the future")
     _target(args.db)
     _target(args.output)
-    if args.input:
-        with args.input.open("rb") as source:
-            body = source.read(MAX_BYTES+1)
-    else:
-        body = fetch(args.market)
-    observed = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    result = ingest(body, args.market, args.symbols, args.expected_date, db=args.db, output=args.output,
-                    observed_at=observed, acquisition="local_file_unverified" if args.input else "https_download")
+    if args.known_at is not None:
+        if args.notice or args.notice_evidence or args.input or args.unit_review:
+            parser.error("--known-at is a read-only query")
+        from .market_notices import inspect_prices
+        print(json.dumps(inspect_prices(args), ensure_ascii=False))
+        return
+    if args.notice:
+        from .market_notices import register
+        try:
+            entry = register(args)
+        except ValueError:
+            save_failure(_target(args.output), source_info(args.market), [], "notice_validation",
+                         ValueError("private market notice validation failed"))
+            raise
+        print(json.dumps({"notice_sha256": entry["notice_sha256"], "recorded_at": entry["recorded_at"]}))
+        return
+    if args.notice_evidence:
+        parser.error("--notice-evidence requires --notice")
+    unit_review = None
+    if args.unit_review:
+        from .research_history import strict_json, MAX_INPUT_BYTES
+        with _target(args.unit_review).open("rb") as stream:
+            unit_review = strict_json(stream.read(MAX_INPUT_BYTES+1))
+    body = None
+    stage = "fetch" if not args.input else "read_local_input"
+    try:
+        if args.input:
+            with args.input.open("rb") as source:
+                body = source.read(MAX_BYTES + 1)
+                if len(body) > MAX_BYTES:
+                    metadata = body_metadata(body, None)
+                    body = ResponseBytes(body[:MAX_BYTES], {**metadata, "body_truncated": True})
+                    raise ValueError("Local file exceeds size limit")
+        else:
+            body = fetch(args.market)
+        observed = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        stage = "validation_and_persistence"
+        result = ingest(body, args.market, args.symbols, args.expected_date, db=args.db, output=args.output,
+                        observed_at=observed, acquisition="local_file_unverified" if args.input else "https_download", unit_review=unit_review)
+    except Exception as exc:
+        save_failure(_target(args.output), source_info(args.market), [], stage, exc, body)
+        raise
     print(f"Private prices: {len(result['records'])} securities; {result['inserted_observations']} new observations; no publication")
 
 

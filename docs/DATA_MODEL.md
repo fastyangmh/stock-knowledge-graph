@@ -79,6 +79,19 @@ erDiagram
 
 節點最低重要欄位是 `id`、`label`、`type`，可附 `published_at`／`available_at`／`source_id`／描述等屬性。邊有 `id`、`source`、`target`、`relation`，並可包含 `score`、`method`、`model_id`、`as_of`、`evidence_ids`。`score` 若存在必須有限且在 [-1,1]，但**不同類型的關係分數不能混用**。
 
+### 選用的盤後分析
+
+索引可附 `daily_analysis`。舊索引沒有此欄位時省略分析區，不影響圖譜。
+摘要只接受以下三個欄位，發布驗證拒絕索引內各層重複鍵。
+
+- `trade_date` 為臺北交易日 `YYYY-MM-DD`，不能晚於臺北今天。與圖譜的 `generated_at` 分開。
+- `twse` 和 `tpex` 各含四位數代號收盤高於、等於、低於當日開盤及缺價的筆數
+  `higher`、`equal`、`lower`、`missing`。四項皆為非負整數，每市合計最多 10,000 筆，
+  前三項合計須大於零，作為比例分母。
+
+見[雙市場盤後分析預覽](OPERATIONS.md#雙市場盤後分析預覽)。此欄位由私有預覽工具產生，
+不改 SQLite 或圖檔。
+
 ## 4. JSON 匯出與驗證規範
 
 - `manifest.stocks[].path` 是從網站根目錄起算的相對路徑；不能包含穿越目錄的路徑。
@@ -97,6 +110,11 @@ erDiagram
 `research_snapshots` 在獨立 history DB 保存 canonical SHA256、來源 `observed_at`、本地 `recorded_at` 與不可變 `payload_json`，不修改既有 schema 表。市場價格沿用獨立 `market_price_observations` 表。研究 bundle 的衍生 `graph.db` 才把已核對行情連入 `market_price` 節點，把來源財務指標連入 `financial_metric` 節點，關係分別為 `has_market_price`／`has_financial_metric`、score 為 null；兩者不加入文字模型。
 
 每次建立獨立版本與報告，觀察查詢遵守本地首次登錄時間；不是完整歷史市場資料或企業行為還原。詳見 [私有研究契約](PRIVATE_RESEARCH.md)。
+
+行情 SQLite 在首次登錄明示通知時以交易新增 `market_price_notices`。
+主鍵為 `(source_id, symbol, trade_date, sequence)`，`entry_json` 保留通知、首次登錄時間、
+原件與前版雜湊、交易範圍及替代紀錄雜湊。保留一般觀察表及公開圖譜 schema。
+見[升級與回復](MARKET_PRICES.md#升級與回復)及[私有事實 1.1](RESEARCH_FACTS.md#行情通知與截止重播)。
 
 ## 可選的研究提醒欄位
 

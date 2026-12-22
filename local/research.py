@@ -20,8 +20,10 @@ from .core import ROOT, connect, init_db, import_payload, upsert_node, upsert_ed
 from .collect_official import atomic_bytes
 from .dates import iso_date, timestamp
 from .export_json import export
-from .market_graph import read_prices, attach_prices
-from .research_history import (strict_json, canonical, record_snapshot, replay,
+from .market_graph import attach_prices, HistoryBudget, observation_report, OBSERVATION_POLICY
+from .news_index import check_notice_evidence, news_paths
+from .daily_audit import DAILY_DIRS, capture_paths
+from .research_history import (strict_json, canonical, record_snapshot_with_news_hashes, replay,
                                validate_symbols, utc_now, MAX_INPUT_BYTES)
 from .safety import private_path, exclusive_lock
 from .semantic import compute_semantic, DEFAULT_MODEL, INPUT_VERSION
@@ -137,11 +139,13 @@ def _reuse_cache(conn, prior, model_name, revision):
 def run(input_file, symbols, *, history_db, output_root, analysis="none", known_at=None,
         prices_db=None, trade_date=None, price_market="twse", price_snapshots=None, model=DEFAULT_MODEL, revision=None,
         top_k=10, threshold=0.65, max_pairs=2_000_000, lookback_days=None, encoder=None,
-        alerts=False, alerts_config=None):
+        alerts=False, alerts_config=None, max_information_nodes=100, enable_source_revisions=False, encoder_loader=None,
+        expected_input_sha256=None, cache_root=None):
     """Materialize an isolated research database from as-recorded observations."""
     stock_ids = validate_symbols(symbols)
+    if type(max_information_nodes) is not int or not 0 <= max_information_nodes <= 100:
+        raise ValueError("display information limit must be 0..100")
     from .alerts import evaluate, policy
-    from .alert_inputs import load_price_history
     if type(alerts) is not bool or (alerts_config is not None and not alerts):
         raise ValueError("alerts configuration requires alerts=True")
     rules = policy(alerts_config) if alerts else None
@@ -165,29 +169,62 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         iso_date(trade_date)
     with source_path.open("rb") as source:
         body = source.read(MAX_INPUT_BYTES+1)
+    if expected_input_sha256 is not None and hashlib.sha256(body).hexdigest() != expected_input_sha256:
+        raise ValueError("research input changed after normalization")
     input_payload = strict_json(body)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with exclusive_lock(root):
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    with exclusive_lock(root), closing(sqlite3.connect(ledger)) as ledger_conn:
         prior = _read_last(root)
-        ledger.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(ledger)) as history:
-            with history:
-                history.execute("BEGIN IMMEDIATE")
-                snapshot = record_snapshot(history, input_payload)
+        if prior is None and analysis == "semantic" and cache_root is not None:
+            # The manual updater holds the catalog lock and stages output separately.
+            prior = _read_last(guarded(cache_root))
+        # Closing an uncommitted connection rolls back every staged observation.
+        ledger_conn.execute("BEGIN IMMEDIATE")
+        snapshot, news_hashes = record_snapshot_with_news_hashes(
+            ledger_conn, input_payload, enable_source_revisions=enable_source_revisions)
         cutoff = timestamp(known_at or utc_now()).isoformat(timespec="microseconds")
-        # Replay deliberately uses registration time as well as source observation.
-        with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro", uri=True)) as history:
-            payload, quality = replay(history, stock_ids, cutoff)
-        prices = read_prices(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids), trade_date, cutoff, snapshot_dir=guarded(price_snapshots)) if prices_db else []
+        payload, quality = replay(ledger_conn, stock_ids, cutoff)
+        from .research_facts import build_facts, load_market_history
+        notices = []
+        market_history = load_market_history(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids),
+            trade_date, cutoff, guarded(price_snapshots), HistoryBudget(), notice_history=notices,
+            news_hashes=news_hashes) if prices_db else []
+        prices = [item for item in market_history if item["record"]["trade_date"] == trade_date]
+        covered = {"TW:"+item["record"]["symbol"] for item in prices}
+        if prices_db:
+            quality["market_observation_policy"] = OBSERVATION_POLICY
+        if notices:
+            from .market_notices import withdrawn_stocks
+            check_notice_evidence(notices, news_hashes)
+            quality['market_notices'] = notices
+            covered.update(withdrawn_stocks(notices, trade_date, timestamp(cutoff)))
+        if prices_db and covered != stock_ids:
+            raise ValueError("market coverage missing at known_at")
+        revision_files = {}
+        for item in quality['snapshots']:
+            if 'revision_payload' in item:
+                path = 'revisions/' + item['sha256'] + '.json'
+                revision_files[path] = item.pop('revision_payload')
+                item['revision_path'] = path
+        parent_hashes = {envelope["source_revision"]["target_snapshot_sha256"] for envelope in revision_files.values()}
+        ordinary_parents = sorted(parent_hashes - {item["sha256"] for item in quality["snapshots"] if "revision_path" in item})
+        if revision_files:
+            quality["revision_parent_evidence"] = {"version": 1, "snapshots": ordinary_parents}
+        facts = build_facts(payload, quality, stock_ids, cutoff, market_history,
+                            price_market if prices_db else None, trade_date)
         alert_report = None
         if alerts:
-            history = load_price_history(guarded(prices_db), price_market, sorted(s[3:] for s in stock_ids),
-                trade_date, cutoff, guarded(price_snapshots), rules) if prices_db else {}
+            # Same reminder window, using already verified observations. This
+            # avoids re-reading raw history outside the shared work budget.
+            from .alerts import price_window
+            history = price_window(market_history, stock_ids, trade_date, rules)
             alert_report = evaluate(payload, history, stock_ids, cutoff, trade_date=trade_date, config=rules)
         name = uuid.uuid4().hex
         final = root/name
         with tempfile.TemporaryDirectory(prefix=".research-stage-", dir=root) as temporary:
-            stage = Path(temporary)
+            stage = Path(temporary)/name
+            stage.mkdir()
             conn = connect(stage/"graph.db")
             try:
                 init_db(conn)
@@ -198,13 +235,13 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                 cached = _reuse_cache(conn, prior, model, revision) if analysis == "semantic" else 0
                 stats = {"mode": analysis, "encoded": 0, "pairs_evaluated": 0}
                 if analysis == "semantic":
-                    stats.update(compute_semantic(conn, model_name=model, revision=revision, encoder=encoder,
+                    stats.update(compute_semantic(conn, model_name=model, revision=revision, encoder=encoder, encoder_loader=encoder_loader,
                                  top_k=top_k, threshold=threshold, max_pairs=max_pairs,
                                  as_of=cutoff, lookback_days=lookback_days))
                 elif analysis == "lexical":
                     stats.update(compute(conn, top_k=top_k, threshold=threshold))
                 export_options = {"research_alerts": alert_report} if alerts else {}
-                manifest = export(conn, stage/"data", universe=stock_ids, lifecycle=True, **export_options)
+                manifest = export(conn, stage/"data", universe=stock_ids, lifecycle=True, max_information_nodes=max_information_nodes, **export_options)
                 graph_count = validate_data_dir(stage/"data")
                 conn.commit()
                 if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -236,13 +273,10 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                       "configuration": {"analysis": {"mode": analysis, "model": model if analysis == "semantic" else None,
                           "revision": revision if analysis == "semantic" else None, "top_k": top_k,
                           "threshold": threshold, "max_pairs": max_pairs, "lookback_days": lookback_days},
-                          "lifecycle": "display-caps-v1", "engine": ENGINE_VERSION},
+                          "lifecycle": "display-caps-v1", "max_information_nodes": max_information_nodes, "engine": ENGINE_VERSION},
                       "counts": {"graphs": graph_count, "financial_metric_nodes": metric_count,
                                  "market_nodes": price_count, "market_missing_OHLC": missing_prices},
-                      "market_observations": [{"source_id": p["source"]["source_id"], "symbol": p["record"]["symbol"],
-                          "trade_date": p["record"]["trade_date"], "observed_at": p["observed_at"],
-                          "raw_sha256": p["raw_sha256"], "acquisition": p["acquisition"],
-                          "raw_snapshot_verified": p["raw_snapshot_verified"]} for p in prices],
+                      "market_observations": [observation_report(p) for p in prices],
                       "graph_db_sha256": file_digest(stage/"graph.db"),
                       "manifest_sha256": hashlib.sha256((stage/"data/manifest.json").read_bytes()).hexdigest(),
                       "public_publish": False,
@@ -255,8 +289,28 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
                     "triggered_by_category":{category:sum(c["status"] == "triggered"
                         for r in alert_report.values() for c in r["categories"][category])
                         for category in ("price_volume", "monthly_revenue")}}
+            from .bundle_audit import MAX_INPUT_BYTES as json_budget, audit_bundle
+            if revision_files:
+                (stage/'revisions').mkdir()
+                for path, envelope in revision_files.items():
+                    atomic_bytes(stage/path, canonical(envelope, max_bytes=json_budget))
+            archives = {f'revision_parents/{sha}.json': sha for sha in ordinary_parents}
+            archives.update({path: sha for sha, path in capture_paths(quality).items() if path.startswith(DAILY_DIRS)})
+            archives.update(news_paths(quality))
+            for path, digest in archives.items():
+                row = ledger_conn.execute("SELECT payload_json FROM research_snapshots WHERE sha256=?", (digest,)).fetchone()
+                if not row:
+                    raise ValueError("unresolved archived research input")
+                atomic_bytes(stage/path, row[0].encode("utf-8"))
+            facts_body = canonical(facts, max_bytes=json_budget)
+            atomic_bytes(stage/"research-facts.json", facts_body)
+            report["research_facts"] = {"schema_version": facts["schema_version"], "path": "research-facts.json",
+                "sha256": hashlib.sha256(facts_body).hexdigest(), "count": len(facts["facts"]),
+                "size_bytes": len(facts_body), "market": facts["scope"]["market"]}
             report_body = canonical(report)
             atomic_bytes(stage/"report.json", report_body)
+            audit_bundle(Path(temporary), name)
+            ledger_conn.commit()
             stage.rename(final)
             # A pointer failure leaves a complete but unreferenced bundle, never corrupts the old one.
             atomic_bytes(root/"latest.json", canonical({"engine": ENGINE_VERSION, "run": name,
@@ -270,6 +324,7 @@ def main(argv=None):
     p.add_argument("--symbols", required=True, nargs="+")
     p.add_argument("--history-db", type=Path, default=ROOT/"local/private/research-history.db")
     p.add_argument("--output-root", type=Path, default=ROOT/"local/private/research-runs")
+    p.add_argument("--enable-source-revisions", action="store_true", help="Verify and migrate the normalized ledger to accept explicit source notices")
     p.add_argument("--known-at", help="Timezone-aware local knowledge cutoff; default is now")
     p.add_argument("--prices-db", type=Path)
     p.add_argument("--price-snapshots", type=Path, help="Required raw snapshot directory when including market observations")
@@ -282,6 +337,7 @@ def main(argv=None):
     p.add_argument("--threshold", type=float, default=0.65)
     p.add_argument("--max-pairs", type=int, default=2_000_000)
     p.add_argument("--lookback-days", type=int)
+    p.add_argument("--max-information-nodes", type=int, default=100, help="Display cap 0..100; research facts are not pruned")
     p.add_argument("--alerts", action="store_true", help="Independent price/volume and revenue reminders; no trading instructions")
     p.add_argument("--alerts-config", type=Path, help="Optional private JSON threshold overrides; requires --alerts")
     args = p.parse_args(argv)

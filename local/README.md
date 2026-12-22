@@ -2,7 +2,7 @@
 
 [返回主 README](../README.md) · [完整文件中心](../docs/README.md)
 
-本目錄保存 SQLite、官方資料快照處理、語意向量、圖譜匯出與單元測試。主要運作環境是 Linux/NAS，使用 uv 管理 Python；`local/private/` 為私有輸入／報告目錄，不得發布。
+本目錄保存 SQLite、官方資料快照處理、語意向量、圖譜匯出與單元測試。主要運作環境是 WSL 本機，使用 uv 管理 Python；`local/private/` 為私有輸入／報告目錄，不得發布。
 
 ```bash
 uv sync --locked --extra dev

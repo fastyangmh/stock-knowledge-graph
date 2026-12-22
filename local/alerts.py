@@ -11,7 +11,9 @@ import math
 from decimal import Decimal, InvalidOperation, localcontext
 from zoneinfo import ZoneInfo
 
+from .market_units import DEFINITION_KEYS, field_scopes
 from .dates import iso_date, timestamp
+from .financial_definitions import financial_definition
 from .research_history import canonical
 
 VERSION = "research-alerts-1.0"
@@ -56,6 +58,11 @@ def text_number(value):
         return format(value.quantize(Decimal("0.000001")), "f")
 
 
+def definition_number(setting, value):
+    """Keep each setting's documented numeric type when hashing a definition."""
+    return float(value) if isinstance(DEFAULTS[setting], float) else value
+
+
 def policy(overrides=None):
     if overrides is not None and (not isinstance(overrides, dict) or set(overrides)-set(DEFAULTS)):
         raise ValueError("unknown alert configuration keys")
@@ -89,14 +96,36 @@ def _market_ref(item):
     record, source = item["record"], item["source"]
     return {"source_id":source["source_id"], "source_url":source.get("dataset_url"),
             "period":record["trade_date"], "observed_at":item["observed_at"],
+            **{k:item[k] for k in ("available_at", "recorded_at", "notice_sha256") if k in item},
             "raw_sha256":item["raw_sha256"], "acquisition":item["acquisition"],
             "raw_snapshot_verified":item["raw_snapshot_verified"],
             "close":record["close"], "volume_shares":record["volume_shares"],
             "market":record.get("market"), "price_unit":record.get("price_unit"),
-            "price_basis":record.get("price_basis")}
+            "price_basis":record.get("price_basis"),
+            **{key: record[key] for key in (*DEFINITION_KEYS, "field_scopes") if key in record and record.get("normalization_version") is not None}}
 
 
-def _price_checks(items, sid, target, cutoff, config):
+def price_window_limits(trade_date, rules):
+    from datetime import timedelta
+    count = max(rules["volume_window"], 1)+1
+    lower = iso_date(trade_date)-timedelta(days=(count+1)*rules["max_observation_gap_days"])
+    return count, lower
+
+
+def price_window(items, stock_ids, trade_date, rules):
+    """Apply the same date and observation limits for production and audit."""
+    history = {sid: [] for sid in stock_ids}
+    if trade_date:
+        count, lower = price_window_limits(trade_date, rules)
+        for item in items:
+            if iso_date(item["record"]["trade_date"]) >= lower:
+                history["TW:"+item["record"]["symbol"]].append(item)
+        for sid, rows in history.items():
+            history[sid] = sorted(rows, key=lambda item: item["record"]["trade_date"])[-count:]
+    return history
+
+
+def price_checks(items, sid, target, cutoff, config):
     price = _check("price_change", config["price_change_pct"], "abs(100 * (close / previous_observed_close - 1)) >= threshold; value keeps sign", target)
     volume = _check("volume_ratio", config["volume_ratio"], "volume_shares / mean(previous_N_observed_volumes)", target)
     if not target:
@@ -106,7 +135,9 @@ def _price_checks(items, sid, target, cutoff, config):
     for item in items:
         row = item["record"]
         day = iso_date(row["trade_date"])
-        if timestamp(item["observed_at"]) > cutoff or day > iso_date(target):
+        times = [item["observed_at"], *(item[k] for k in ("available_at", "recorded_at", "source_available_at")
+                                       if item.get(k) is not None)]
+        if any(timestamp(when) > cutoff for when in times) or day > iso_date(target):
             continue
         if row["symbol"] != sid[3:] or row["trade_date"] in known:
             raise ValueError("wrong stock or duplicate price date in alert history")
@@ -129,8 +160,8 @@ def _price_checks(items, sid, target, cutoff, config):
                              "target_excluded":True, "exchange_sessions_verified":False}
         if len(history) < count:
             continue
-        identities = {(r["source"]["source_id"], r["record"].get("price_unit"),
-                       r["record"].get("price_basis"), r["record"].get("market")) for r in used}
+        identities = {(r["source"]["source_id"], r["source"].get("dataset_url"), r["record"].get("market"),
+                       *(r["record"].get(key) for key in DEFINITION_KEYS), tuple(sorted(field_scopes(r["record"]).items()))) for r in used}
         if len(identities) != 1 or any(r.get("raw_snapshot_verified") is not True for r in used):
             check.update(status="not_comparable", reason="mixed_source_basis_or_unverified_snapshot")
             continue
@@ -177,13 +208,14 @@ def _revenue_checks(payload, sid, cutoff, config):
         key = (metric["metric"], metric["period_end"])
         if key in selected:
             raise ValueError("ambiguous revenue metric; replay revisions first")
-        selected[key] = metric
+        selected[key] = financial_definition(metric)
     latest = max((period for _, period in selected), default=None)
     def find(metric, month):
         return next((row for (kind,day),row in selected.items() if kind == metric and _month_key(day) == month), None)
     def ref(row):
         return {k:row.get(k) for k in ("source_id", "period_end", "metric", "value", "unit",
-                "available_at", "registered_at", "input_snapshot_sha256")} | {
+                "available_at", "registered_at", "input_snapshot_sha256", "normalization_version",
+                "statement_scope", "report_basis", "currency")} | {
                     "source_url":sources.get(row["source_id"], {}).get("url")}
     yoy = _check("revenue_yoy", config["revenue_yoy_pct"], "abs(source_reported_yoy_percent) >= threshold", latest)
     mom = _check("revenue_mom", config["revenue_mom_pct"], "abs(source_reported_mom_percent) >= threshold", latest)
@@ -204,6 +236,10 @@ def _revenue_checks(payload, sid, cutoff, config):
         if len(source_ids) != 1 or any(r.get("unit") != "percent" or r["source_id"] not in sources for r in rows):
             check.update(status="not_comparable", reason="percentage_unit_or_source_mismatch")
             continue
+        definitions = {tuple(r.get(k) for k in ('normalization_version','statement_scope','report_basis','currency')) for r in rows}
+        if len(definitions) != 1:
+            check.update(status="not_comparable", reason="financial_definition_mismatch")
+            continue
         values = [number(r["value"]) for r in rows]
         if check is trend:
             changes = [b-a for a,b in zip(values, values[1:])]
@@ -223,7 +259,7 @@ def evaluate(payload, price_history, stock_ids, known_at, *, trade_date=None, co
         raise ValueError("alert target trade date is after cutoff")
     result = {}
     for sid in sorted(stock_ids):
-        checks = _price_checks(price_history.get(sid, []), sid, trade_date, cutoff, config)
+        checks = price_checks(price_history.get(sid, []), sid, trade_date, cutoff, config)
         checks += _revenue_checks(payload, sid, cutoff, config)
         for check in checks:
             check["id"] = hashlib.sha256(canonical([VERSION, sid, known_at, config, check])).hexdigest()
@@ -265,7 +301,7 @@ def validate(report, sid):
             if not isinstance(evidence, list) or len(evidence) > 253:
                 raise ValueError("invalid alert evidence")
             for row in evidence:
-                for key in ("observed_at", "available_at", "registered_at"):
+                for key in ("observed_at", "available_at", "registered_at", "recorded_at", "source_available_at"):
                     if row.get(key) and timestamp(row[key]) > cutoff:
                         raise ValueError("future alert evidence")
             facts = {k:v for k,v in check.items() if k != "id"}

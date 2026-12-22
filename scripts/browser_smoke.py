@@ -1,6 +1,8 @@
 """Optional browser acceptance checks; requires Playwright and local Chromium.
 
-No market downloads or Git operations. Uses a supplied Cytoscape UMD asset.
+No market downloads or Git writes. By default uses a supplied Cytoscape UMD asset.
+--live-cdn uses real private HTTP, the unchanged original HTTPS CDN, and the
+read-only public Pages demo. It neither patches fetch nor intercepts responses.
 --in-memory runs DOM/render tests on about:blank with synthetic fetch responses,
 without navigating to any host; HTTP server tests live in local/tests/test_preview.
 In-memory mode omits optional manifest SHA fields because about:blank has no
@@ -132,21 +134,38 @@ async def run(args):
     errors=[]
     with tempfile.TemporaryDirectory(prefix='stock-browser-') as d:
         root=Path(d);fixture(root);shutil.copytree(ROOT/'data',root/'legacy')
+        index = root / 'preview/manifest.json'
+        manifest = json.loads(index.read_bytes())
+        manifest['daily_analysis'] = {
+            'trade_date': '2020-01-02',
+            'twse': dict(higher=3, equal=1, lower=2, missing=2),
+            'tpex': dict(higher=1, equal=0, lower=3, missing=0),
+        }
+        index.write_text(json.dumps(manifest))
         async with async_playwright() as p:
             browser=await p.chromium.launch(executable_path=str(args.chromium),headless=True,args=['--no-sandbox'])
             page,cleanup=await load_page(browser,root/'preview',js,args.in_memory,errors)
             try:
-                await page.wait_for_function("document.querySelector('#status').textContent.includes('節點')")
+                await page.locator('#status').filter(has_text='節點').wait_for()
                 report['cytoscape_version']=await page.evaluate('cytoscape.version')
                 assert await page.locator('#cy canvas').count()>0
                 assert await page.locator('#stock option').count()==4
+                daily = page.locator('#daily-analysis')
+                assert await daily.is_visible()
+                text = await daily.inner_text()
+                for phrase in ('2020-01-02', '上市', '上櫃', '50.0%', '25.0%', '可比較 6', '缺價 2',
+                               '金融監督管理委員會證券期貨局', '政府資料開放授權條款第1版', '遵守條款即可利用'):
+                    assert phrase in text, phrase
+                for path in ('dataset/11549', 'dataset/11371', 'license'):
+                    assert await daily.locator(f'a[href="https://data.gov.tw/{path}"]').count() == 1
+                report['checks'].append('two opening-price comparisons with exclusions and attribution')
                 if args.in_memory:
                     assert await page.evaluate("__fixtureRequests.filter(x=>x.endsWith('/graph.json')).length") == 1
                 report['checks'].append('real Cytoscape canvas; initial loading fetches one graph only')
                 for mode,count in [('both',1),('tw50',2),('etf_009816',2),('tw50_only',1),('etf_009816_only',1),('unknown',1)]:
                     await page.select_option('#universe',mode)
                     assert await page.locator('#stock option').count()==count
-                    await page.wait_for_function("document.querySelector('#status').textContent.includes('節點')")
+                    await page.locator('#status').filter(has_text='節點').wait_for()
                 report['checks'].append('all six source filters')
                 await page.fill('#search','does not exist')
                 assert await page.locator('#graph-layout').is_hidden()
@@ -154,7 +173,7 @@ async def run(args):
                 report['checks'].append('empty state clears previous graph')
                 await page.fill('#search','');await page.select_option('#universe','all')
                 await page.fill('#search','1002')
-                await page.wait_for_function("document.querySelector('#status').textContent.includes('1002') && document.querySelector('#status').textContent.includes('節點')")
+                await page.locator('#status').filter(has_text='1002').filter(has_text='節點').wait_for()
                 assert await page.locator('#stock option').count()==1
                 assert '兩者皆有' in await page.locator('#details').inner_text()
                 await page.locator('#source-panel summary').click()
@@ -188,7 +207,7 @@ async def run(args):
                 else:await page.route('**/data/stocks/1000/graph.json',delay)
                 await page.select_option('#stock','data/stocks/1000/graph.json')
                 await page.select_option('#stock','data/stocks/1001/graph.json')
-                await page.wait_for_function("document.querySelector('#status').textContent.includes('1001') && document.querySelector('#status').textContent.includes('節點')")
+                await page.locator('#status').filter(has_text='1001').filter(has_text='節點').wait_for()
                 await page.wait_for_timeout(400)
                 assert '1001' in await page.locator('#status').inner_text()
                 report['checks'].append('late response cannot replace newest selection')
@@ -202,14 +221,22 @@ async def run(args):
                     await page.unroute('**/data/stocks/1000/graph.json',delay)
                     await page.route('**/data/stocks/1000/graph.json',lambda route:route.fulfill(status=200,content_type='application/json',body='{}'))
                 await page.select_option('#stock','data/stocks/1000/graph.json')
-                await page.wait_for_function("document.querySelector('#status').classList.contains('error')")
+                await page.locator('#status.error').wait_for()
                 assert await page.locator('#graph-layout').is_hidden()
                 assert await page.locator('#alerts').is_hidden()
                 report['checks'].append('invalid graph hides stale visualization and exposes reload')
+                if args.in_memory:
+                    await page.evaluate("__fixtureFiles['/data/manifest.json']='{}'")
+                else:
+                    await page.route('**/data/manifest.json', lambda route: route.fulfill(json={}))
+                await page.click('#reload')
+                await page.locator('#status').filter(has_text='索引載入失敗').wait_for()
+                assert await daily.is_hidden() and not await daily.text_content()
+                report['checks'].append('failed reload clears the previous trading day')
             finally:await cleanup()
             page,cleanup=await load_page(browser,root/'legacy',js,args.in_memory,errors)
             try:
-                await page.wait_for_function("document.querySelector('#status').textContent.includes('節點')")
+                await page.locator('#status').filter(has_text='節點').wait_for()
                 assert '未標示' in await page.locator('#status').inner_text()
                 assert await page.locator('#cy canvas').count()>0
                 assert '尚未計算研究提醒' in await page.locator('#alerts').inner_text()
@@ -218,7 +245,7 @@ async def run(args):
             if args.in_memory:
                 page,cleanup=await load_page(browser,root/'preview',js,True,errors,saved_run='a'*32)
                 try:
-                    await page.wait_for_function("document.querySelector('#status').textContent.includes('節點')")
+                    await page.locator('#status').filter(has_text='節點').wait_for()
                     assert await page.evaluate("__fixtureRequests.every(path=>path.startsWith('/versions/'+'a'.repeat(32)+'/data/'))")
                     assert '已儲存研究版本' in await page.locator('header').inner_text()
                     assert await page.locator('header a[href="history.html"]').count()==1
@@ -226,7 +253,7 @@ async def run(args):
                 finally:await cleanup()
                 page,cleanup=await load_page(browser,root/'preview',js,True,errors,saved_run='../private')
                 try:
-                    await page.wait_for_function("document.querySelector('#status').classList.contains('error')")
+                    await page.locator('#status.error').wait_for()
                     assert await page.evaluate('__fixtureRequests.length')==0
                     await page.click('#reload');assert await page.evaluate('__fixtureRequests.length')==0
                     report['checks'].append('invalid saved-run ID fails before data requests, including reload')
@@ -242,13 +269,22 @@ async def run(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium',type=Path,required=True)
-    parser.add_argument('--cytoscape-js',type=Path,required=True)
+    parser.add_argument('--cytoscape-js',type=Path)
+    parser.add_argument('--live-cdn',action='store_true',help='Real private preview HTTP, original HTTPS CDN and read-only Pages demo')
     parser.add_argument('--esm-symbol')
     parser.add_argument('--in-memory',action='store_true')
     parser.add_argument('--report',type=Path,default=ROOT/'local/private/browser-check.json')
     args=parser.parse_args()
+    if args.live_cdn and (args.in_memory or args.cytoscape_js or args.esm_symbol):
+        parser.error('--live-cdn cannot replace fetch or supply a local Cytoscape asset')
+    if not args.live_cdn and not args.cytoscape_js:
+        parser.error('--cytoscape-js is required unless --live-cdn is used')
     from local.safety import private_path
     args.report=private_path(args.report)
-    asyncio.run(run(args))
+    if args.live_cdn:
+        from browser_live_smoke import run_live
+        asyncio.run(run_live(args))
+    else:
+        asyncio.run(run(args))
 
 if __name__=='__main__':main()
