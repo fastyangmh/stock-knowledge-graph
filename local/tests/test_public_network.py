@@ -1,0 +1,120 @@
+from local.public_network import rank_companies
+
+
+def test_peer_comparison_keeps_industry_separate_and_excludes_constant_or_incomplete_series():
+    groups = {'1001': '電子', '1002': '電子', '1003': '銀行', '1004': '電子', '1005': '電子'}
+    moves = {'1001': [1, 2, 3, 4, 5], '1002': [4, 3, 2, 1, 0], '1003': [1, 2, 3, 4, 5],
+             '1004': [1] * 5, '1005': [1, 2, 3, 4]}
+    result = rank_companies(groups, moves, [], [])
+    assert result['1001'] == {'industry': ['1002', '1004', '1005'],
+                              'price': [['1002', -1]], 'semantic': []}
+
+
+def test_best_cross_company_title_pair_with_directional_evidence_and_threshold():
+    groups = {'1001': '電子', '1002': '銀行', '1003': '電子'}
+    docs = [{'code': code, 'title': '法人說明會'} for code in ['1001', '1001', '1002', '1003']]
+    result = rank_companies(groups, {}, docs, [[1, 0], [3, 4], [0, 1], [-1, 0]])
+    assert result['1001']['semantic'] == [['1002', .8, 1, 2, '法說會']]
+    assert result['1002']['semantic'] == [['1001', .8, 2, 1, '法說會']]
+    assert not result['1003']['semantic']
+
+
+def test_release_rejects_private_fields_or_misdirected_evidence(tmp_path):
+    import json
+    import pytest
+    from local.validate_release import validate_data_dir
+    from local.core import ROOT
+    import shutil
+
+    folder = tmp_path / 'data'
+    shutil.copytree(ROOT / 'data', folder)
+    path = folder / 'manifest.json'
+    value = json.loads(path.read_bytes())
+    value['network'] = {'raw': 'private receipt'}
+    path.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match='network'):
+        validate_data_dir(folder)
+
+
+def test_export_uses_announcement_titles_only_and_aligns_observations():
+    import pytest
+    from local.public_network import build_network
+    from local.network_schema import validate_network
+
+    days = [f'2026-01-0{i}' for i in range(1, 6)]
+    companies = {code: dict(name='甲', market='twse', sector='電子', eps=None, source=None, yoy=0)
+                 for code in ['1001', '1002']}
+    docs = [dict(code=code, title='法說會', row=i, at='2026-01-02T12:00:00+08:00')
+            for i, code in enumerate(companies, 2)]
+    def encode(titles):
+        assert titles == ['法說會', '法說會']
+        return [[1, 0], [1, 0]]
+
+    samples = {day: {'1001': i, '1002': 1-i} for i, day in enumerate(days)}
+    del samples[days[2]]['1002']
+    value = build_network(companies, docs, samples, '2026-01-05', '2025-09-30', '2025-11-30', encode)
+    assert value['companies']['1001']['price'] == []
+    assert value['companies']['1001']['semantic'] == [['1002', 1, 0, 1, '法說會']]
+    validate_network(value)
+    for key, date in [('month', '2025-11-03'), ('quarter', '2025-10-31')]:
+        with pytest.raises(ValueError, match='network'):
+            validate_network({**value, key: date})
+    third = {**value['companies']['1002'], 'industry': ['1002', '1001'], 'semantic': []}
+    with pytest.raises(ValueError, match='network'):
+        validate_network({**value, 'companies': {**value['companies'], '1003': third}})
+    with pytest.raises(ValueError, match='network'):
+        validate_network({**value, 'companies': {**value['companies'], '1003': {**third, 'industry': []}}})
+    for extra in [dict(docs[0], row=4), dict(docs[1], row=2, at='2026-01-02T14:00:00+08:00')]:
+        with pytest.raises(ValueError, match='network'):
+            validate_network({**value, 'documents': docs + [extra]})
+    docs[0]['title'] = '法說會及董事長異動'
+    with pytest.raises(ValueError, match='network'):
+        validate_network(value)
+    docs[0]['title'] = '法說會'
+    value['companies']['1001']['semantic'][0][3] = 0
+    with pytest.raises(ValueError, match='network'):
+        validate_network(value)
+
+
+def test_public_announcement_omits_personnel_and_contact_information():
+    from local.network_schema import public_title
+
+    assert public_title(' 受邀參加\n法人說明會 ') == '受邀參加 法人說明會'
+    for title in ('董事長異動', '董事解任', '副總經理退休', '本公司提出刑事告訴', '新任經理人', '請洽 0912345678', '洽 0912-345-678', '洽 0912–345–678', '洽 (02) 2345-6789', 'http://example.org'):
+        assert public_title(title) is None
+
+
+def test_network_export_refuses_unverified_history(tmp_path):
+    import pytest
+    from local.network_export import read_prices
+
+    with pytest.raises(ValueError, match='missing'):
+        from datetime import date
+        read_prices({'twse': tmp_path, 'tpex': tmp_path}, date(2020, 1, 2))
+
+
+def test_boilerplate_similarity_needs_a_shared_event_topic():
+    groups = {'1001': '甲', '1002': '乙', '1003': '乙'}
+    docs = [dict(code=code, title=title) for code, title in zip(groups, (
+        '公告本公司董事會通過現金增資', '公告本公司董事會通過現金減資', '增資認股基準日'))]
+    result = rank_companies(groups, {}, docs, [[1, 0]] * 3)
+    assert result['1001']['semantic'] == [['1003', 1, 0, 2, '增資']]
+    assert result['1002']['semantic'] == []
+
+
+def test_citation_does_not_conflate_loans_and_guarantees():
+    from local.network_schema import topics
+    citation = '依公開發行公司資金貸與及背書保證處理準則'
+    assert topics('資金貸與達' + citation + '第22條') == {'資金貸與'}
+    assert topics(citation + '第25條公告新增背書保證') == {'背書保證'}
+    assert not topics(citation + '第二十二條')
+    assert topics('公司股份交換合作案') == {'股份交換'}
+
+
+def test_fractional_constants_excluded_and_rank_before_rounding():
+    groups = dict.fromkeys(['1001', '1002', '1003', '1004', '1005'], '電子')
+    changes = {'1001': [1, 2, 3, 4, 5, 6], '1002': [1, 2, 3, 4, 5, 5.999],
+               '1003': [1, 2, 3, 4, 5, 6], '1004': [.05] * 6, '1005': [.05] * 6}
+    result = rank_companies(groups, changes, [], [])
+    assert not result['1004']['price']
+    assert result['1001']['price'] == [['1003', 1], ['1002', 1]]

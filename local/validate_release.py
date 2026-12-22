@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from .view_metadata import FIELDS, membership_summary, universe_counts
 from pathlib import Path, PurePosixPath
 from .dates import iso_date
+from .network_schema import validate_network
 from .export_json import validate_graph
 
 
@@ -51,6 +52,10 @@ def validate_data_dir(directory):
         raise ValueError("manifest requires nonempty stocks list")
     if 'daily_analysis' in manifest:
         validate_daily_analysis(manifest['daily_analysis'])
+    if 'network' in manifest:
+        validate_network(manifest['network'])
+        if manifest['network']['days'][-1] != manifest.get('daily_analysis', {}).get('trade_date'):
+            raise ValueError('inconsistent network and daily trading dates')
     paths=set()
     for stock in manifest["stocks"]:
         relative=stock["path"]

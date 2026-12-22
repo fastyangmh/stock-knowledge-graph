@@ -38,6 +38,8 @@ def main(argv=None):
     public = ROOT / 'data'
     validate_data_dir(public)
     manifest = json.loads((public / 'manifest.json').read_bytes())
+    # A standalone daily refresh must not carry an older company comparison forward.
+    manifest.pop('network', None)
     manifest['daily_analysis'] = analysis
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / 'preview'

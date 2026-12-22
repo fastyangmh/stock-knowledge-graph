@@ -2,7 +2,9 @@
 
 整合可追溯的金融資料，以本地語意分析、關聯計算與 GitHub Pages 互動圖譜支援 **知識探索 → 異常訊號 → 量化研究**。
 
-**研究原型，公開網站仍為虛構示範資料。** 不是即時行情或投資建議；真實名單、使用權利及公開發布尚未完成。
+[開啟股票知識關聯圖](https://fastyangmh.github.io/stock-knowledge-graph/) · [查詢和判讀](docs/USER_MANUAL.md)
+
+首頁依索引提供兩市盤後分布與可選的個股關聯圖。請以各區標示的擷取日、觀測日和財報期別為準。示範圖另有標記，本站僅供研究。
 
 [展示網站](https://fastyangmh.github.io/stock-knowledge-graph/) · [文件中心](docs/README.md) · [事件後描述統計](docs/EVENT_STUDY.md)
 

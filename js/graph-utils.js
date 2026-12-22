@@ -11,7 +11,7 @@
     etf_009816: '009816（含重疊）', both: '兩者皆有',
     tw50_only: '僅臺灣50', etf_009816_only: '僅009816', unknown: '未標示'});
   const RELATIONS = Object.freeze({semantic_similarity: '語意相似', lexical_similarity: '字元相似（測試基準）',
-    industry: '產業關聯', contains: '資訊關聯', has_market_price: '盤後行情', has_financial_metric: '財務數值'});
+    price_correlation: '股價相關', industry: '產業關聯', contains: '資訊關聯', has_market_price: '盤後行情', has_financial_metric: '財務數值'});
   function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
   function day(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -181,5 +181,70 @@
     const actual = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
     if (actual !== expected) throw new Error('圖譜與索引版本不一致，請重新載入');
   }
-  return Object.freeze({GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, dailyDistribution, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
+  function yoyLabel(row) {
+    return row.yoy == null ? '缺值' : row.yoy.toFixed(2)+'%';
+  }
+  function announcementLocator(doc) {
+    return doc.code+' · '+doc.at.slice(0,19).replace('T',' ')+' · 第 '+doc.row+' 列';
+  }
+  function networkCoverage(net) {
+    return Object.values(net.companies).filter(row=>row.semantic.length).length;
+  }
+  function companyHeadlines(net,code) {
+    return net.documents.filter(doc=>doc.code===code);
+  }
+  function companyEntries(net, tradeDate) {
+    if (!Array.isArray(net.days) || net.days.length<5 ||
+        !net.days.every((d,i)=>day(d) && (!i || d>net.days[i-1])) ||
+        !day(tradeDate) || net.days.at(-1)!==tradeDate) throw new Error('行情日期不一致');
+    const codes = Object.keys(net.companies).sort();
+    if (!codes.length || !codes.every(code => /^[0-9]{4}$/.test(code))) throw new Error('公司清單無效');
+    const focus = codes.find(code=>net.companies[code].semantic.length===3);
+    if (focus) codes.unshift(...codes.splice(codes.indexOf(focus),1));
+    return codes.map(ticker => ({ticker, stock_id:'TW:'+ticker, path:'company:'+ticker,
+      label:ticker+' '+net.companies[ticker].name}));
+  }
+
+  function companyGraph(net, entry) {
+    const {companies, documents, days} = net;
+    const code = entry.ticker, company = companies[code];
+    const nodes = new Map(), edges = [];
+    function addStock(ticker) {
+      if (!Object.hasOwn(companies,ticker)) throw new Error('缺少公司資料');
+      const row = companies[ticker];
+      const id = 'stock:TW:'+ticker;
+      const revenue = yoyLabel(row);
+      nodes.set(id, {id, label:ticker+' '+row.name, type:'stock', description:
+        [row.market==='twse'?'上市':'上櫃', row.sector,
+          net.quarter+' 季報 EPS '+(row.eps ?? '缺值'), net.month.slice(0,7)+' 營收年增 '+revenue].join(' · ')});
+      return id;
+    }
+    const source = addStock(code);
+    function link(peer, relation, evidence) {
+      const target = addStock(peer);
+      edges.push({id:relation+':'+peer, source, target, relation, ...evidence});
+    }
+    function title(index, issuer) {
+      const d = documents[index];
+      if (!d || d.code !== issuer) throw new Error('公告與公司不一致');
+      return announcementLocator(d)+'\n'+d.title;
+    }
+    for (const [peer, score, first, second, topic] of company.semantic) {
+      if (!Number.isFinite(score) || score < .75) throw new Error('語意分數無效');
+      link(peer,'semantic_similarity',{score, method:'MiniLM · 公告主旨最高餘弦相似度',
+        description:'共同主題 · '+topic+'\n'+title(first,code)+'\n\n'+title(second,peer)});
+    }
+    for (const peer of company.industry) {
+      if (companies[peer].sector !== company.sector) throw new Error('分類不一致');
+      link(peer,'industry',{description:net.quarter+' · 同屬'+company.sector});
+    }
+    for (const [peer, correlation] of company.price) {
+      if (days.length < 5 || companies[peer].sector !== company.sector ||
+          !Number.isFinite(correlation) || Math.abs(correlation)>1) throw new Error('報酬相關資料無效');
+      link(peer,'price_correlation',{correlation, method:'同業開收報酬 Pearson r', description:days.join('、')});
+    }
+    return graph({stock_id:entry.stock_id, nodes:[...nodes.values()], edges, generated_at:net.as_of},entry);
+  }
+
+  return Object.freeze({yoyLabel, announcementLocator, networkCoverage, companyHeadlines, companyEntries, companyGraph, GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, dailyDistribution, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
 });

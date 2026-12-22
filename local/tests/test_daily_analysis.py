@@ -42,6 +42,28 @@ class DailyAnalysisTests(unittest.TestCase):
                        mime='text/csv', bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
         (directory / 'manifest.json').write_text(json.dumps([receipt]))
 
+    def test_network_replay_rejects_later_receipts(self):
+        from datetime import date
+        from local.network_export import read_prices
+        path = self.inputs/'11549'/'manifest.json'
+        receipt, = json.loads(path.read_bytes())
+        receipt['received_at'] = '2020-01-02T16:01:00Z'
+        path.write_text(json.dumps([receipt]))
+        with self.assertRaisesRegex(ValueError, 'later receipt'):
+            read_prices({'twse': self.inputs/'11549', 'tpex': self.inputs/'11371'}, date.fromisoformat(DAY))
+
+    def test_network_skips_both_missing_open_and_missing_close(self):
+        from local.network_export import read_prices
+        self.capture('twse', [
+            ['1090102', '1000', '甲', '9', '10', '9', 'N/A', '1', '10', '1'],
+            ['1090102', '1001', '乙', '--', '10', '9', '10', '2', '20', '1'],
+            ['1090102', '1002', '丙', '8', '10', '8', '10', '2', '20', '1'],
+        ])
+        from datetime import date
+        day, changes = read_prices({'twse': self.inputs/'11549', 'tpex': self.inputs/'11371'}, date.fromisoformat(DAY))
+        self.assertEqual(day, DAY)
+        self.assertEqual(changes, {'1002': 0.25, '2000': -0.1})
+
     def preview(self, day=DAY):
         from local.daily_analysis import main
         main(['--captures', str(self.inputs), '--trade-date', day, '--output', str(self.output)])
@@ -56,6 +78,8 @@ class DailyAnalysisTests(unittest.TestCase):
         })
         public = json.loads((ROOT / 'data/manifest.json').read_bytes())
         public.pop('daily_analysis', None)
+        public.pop('network', None)
+        self.assertNotIn('network', result)
         self.assertEqual(result, public)
         self.assertEqual(validate_data_dir(self.output), len(public['stocks']))
 
