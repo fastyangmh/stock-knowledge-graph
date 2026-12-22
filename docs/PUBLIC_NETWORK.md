@@ -14,7 +14,7 @@
 | 季報基本每股盈餘原表值 | [91998](https://data.gov.tw/dataset/91998)、[94853](https://data.gov.tw/dataset/94853)、[91995](https://data.gov.tw/dataset/91995)、[92000](https://data.gov.tw/dataset/92000)、[91996](https://data.gov.tw/dataset/91996)、[94852](https://data.gov.tw/dataset/94852)、[91999](https://data.gov.tw/dataset/91999)、[92001](https://data.gov.tw/dataset/92001) |
 | 觀測日期、開收分布、同業報酬相關係數 | [11549](https://data.gov.tw/dataset/11549)、[11371](https://data.gov.tw/dataset/11371) |
 
-公司範圍取當期產業分類表。主旨只取本次每日重大訊息內可對應該市場公司的紀錄。排除部分人事、訴訟、聯絡資訊及過長主旨，保留原始資料在私有目錄。模型用固定的 [多語 MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)，只編碼畫面主旨。分類詞見 `local/network_schema.py`。共同主題排除同時提及資金貸與和背書保證的共用法規名稱。配對在同主題內比較且排除自身，取最高分的兩份文件。分數無法保證事件內容一致。
+公司範圍取當期產業分類表。主旨只取本次每日重大訊息內可對應該市場公司的紀錄。排除部分人事、訴訟、聯絡資訊及過長主旨，保留原始資料在私有目錄。模型用固定的 [多語 MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)，只編碼畫面主旨。分類詞見 `local/network_schema.py`。共同主題排除同時提及資金貸與和背書保證的共用法規名稱。「新增資金貸與」和「新增資本支出」中的「新增」與後一詞分開判讀，避免誤列為增資。配對在同主題內比較且排除自身，取最高分的兩份文件。分數無法保證事件內容一致。
 
 ## 重播
 
