@@ -23,3 +23,7 @@ uv run --locked python -m pytest -q local/tests/test_daily_analysis.py local/tes
 node js/tests/graph-utils.test.js
 uv run --locked python -m local.check --frontend
 ```
+
+發布前再驗發現「新增資金貸與」跨詞命中「增資」。新增排名回歸，同向量下兩則貸與只能互配，現金增資及新增資本支出均不得混入。保留同一主旨另行提到的增資。先以 `uv run --locked python -m pytest -q local/tests/test_public_network.py -k new_loans` 重現，再以 `-k loan_title` 重現「更新增資認股基準日」漏配，限縮斷詞後該檔 12 項全過。重播 163 則主旨，193 筆排名僅同一組雙向原因更正為資金貸與，桌機及手機預覽通過。
+
+WSL Python 3.11 兩次單項重現均退出 1。初版 190fca5 的 `uv run --locked python -m local.check --frontend` 退出 0（1,217 項、1,101 子測試及 60 項 Node），但會漏判「更新增資」，未發布。限縮後 `uv run --locked python -m pytest -q local/tests/test_public_network.py` 退出 0。最終候選完整回歸與實際資料驗收隨提交在發布前重跑，結果記入 PR。本批核對不代表其他中文詞界均能正確辨認。

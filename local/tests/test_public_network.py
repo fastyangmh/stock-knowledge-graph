@@ -102,6 +102,31 @@ def test_boilerplate_similarity_needs_a_shared_event_topic():
     assert result['1002']['semantic'] == []
 
 
+def test_new_loans_do_not_match_capital_increases():
+    groups = dict.fromkeys(['1001', '1002', '1003', '1004'], '甲')
+    docs = [dict(code=code, title=title) for code, title in zip(groups, (
+        '公告新增資金貸與', '新增 資金貸予子公司', '現金增資', '新增資本支出預算'))]
+    result = rank_companies(groups, {}, docs, [[1, 0]] * 4)
+    assert result['1001']['semantic'] == [['1002', 1, 0, 1, '資金貸與']]
+    assert result['1002']['semantic'] == [['1001', 1, 1, 0, '資金貸與']]
+    assert not result['1003']['semantic']
+    assert not result['1004']['semantic']
+
+
+def test_loan_title_can_also_update_a_capital_increase():
+    groups = {'1001': '甲', '1002': '乙'}
+    docs = [dict(code='1001', title='公告新增資金貸與及更新增資認股基準日'),
+            dict(code='1002', title='現金增資')]
+    result = rank_companies(groups, {}, docs, [[1, 0]] * 2)
+    assert result['1001']['semantic'] == [['1002', 1, 0, 1, '增資']]
+
+
+def test_capital_increase_word_boundaries():
+    from local.network_schema import topics
+    assert topics('新增資金貸與及現金增資') == {'資金貸與', '增資'}
+    assert topics('董事會決議重新增資') == {'增資'}
+
+
 def test_citation_does_not_conflate_loans_and_guarantees():
     from local.network_schema import topics
     citation = '依公開發行公司資金貸與及背書保證處理準則'
