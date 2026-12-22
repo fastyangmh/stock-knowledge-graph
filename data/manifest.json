@@ -6,5 +6,20 @@
       "label": "2330 台積電（示範）",
       "path": "data/stocks/2330/graph.json"
     }
-  ]
+  ],
+  "daily_analysis": {
+    "trade_date": "2026-12-21",
+    "twse": {
+      "higher": 725,
+      "equal": 70,
+      "lower": 304,
+      "missing": 4
+    },
+    "tpex": {
+      "higher": 458,
+      "equal": 92,
+      "lower": 325,
+      "missing": 25
+    }
+  }
 }
