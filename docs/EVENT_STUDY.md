@@ -205,3 +205,47 @@ uv run --locked python -m local.event_study \
 經 `verify` 後還原至尚不存在的新路徑，重播所有保存報告及上述五個截止。
 這批觀察尚不能證明交易日連續、完整公司行為涵蓋或市場尺度。
 同日兩份行情存在差異也不足以證明正式更正。後續依 [M4-04](../.scratch/m4-research-quality/issues/04-event-samples.md) 續驗。
+
+## 核對跨週的第五個交易日
+
+2026-12-23 續驗上一節的三庫，限 12 月 14 至 22 日。使用[七日行情與跨週日曆缺口](RESEARCH_ALERTS.md#七日行情與跨週日曆缺口)
+補登後的 13 條日曆證據作為起點。先將索引及其相對路徑檔案複製到新目錄，
+保留原本的取得及判讀時間。按[日曆輸入](CALENDAR_COVERAGE.md#日曆輸入)逐筆追加，
+用實際保存時間。以下核對只適用於這一段日期。
+
+1. 依[集中市場交易週期及補行交易規則](https://investoredu.twse.com.tw/pages/TWSE_InvestmentQA.aspx?ID=14)，
+   查[證交所指定 115 年的開休市表](https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?date=20260101&response=json)。
+   確認回應年度是 2026，12 月只列 25 日。對照 11672 同月原件，18 日後接 21 日。
+   這次 11761 的最新 CSV 已是次年度，未採用。
+2. 核對[上櫃交易週期](https://www.tpex.org.tw/zh-tw/mainboard/trading/rules/system.html)、
+   [115 年公告](https://www.tpex.org.tw/storage/eb_data/11411/11400754581.html)的
+   [股票交易系統欄](https://www.tpex.org.tw/storage/eb_data/11411/114007545811-1.pdf)、
+   [業務規則第 41、42 條](https://www.selaw.com.tw/Chinese/RegulatoryInformationResult/Article?isIntegratedSearch=True&sysNumber=LW10812069)
+   及[銀行業休假日期表](https://law.banking.gov.tw/Chi/GetLawFile.ashx?FileID=0000399247)。
+   兩市均未查得這個週末有補行交易。各市各存一份核讀紀錄，列來源、取得時間、
+   雜湊和判讀依據，索引的 `path` 與 `sha256` 指向該紀錄。只將 19、20 日標為
+   `closed`。未以缺少行情列推定休市，未完整封存交易所網頁或歷次公告。
+3. 另依[上櫃交易日驗收](../.scratch/m2-trading-calendar/issues/05-tpex-evidence.md)
+   重讀 11371 的 21 日原件與收據。上櫃原組十檔當日成交股數、金額與筆數皆為正。
+   將此原件另列為上櫃 21 日的 `open` 依據。該檔同時用於行情研究，無法充當獨立的尺度佐證。
+4. 各庫先指定原備份、尚不存在的還原目錄及新的輸出檔，以前節末次事件報告的 `analysis_at` 重播。
+
+   ```bash
+   uv run --locked python -m local.portable_backup restore --bundle "$bundle" --destination "$restored"
+   runs="$restored/runs"
+   uv run --locked python -m local.event_study --root "$runs" --as-of "$analysis_at" --output "$replay"
+   ```
+
+   核對完整報告。對 15 日首存的 17 個事件逐一使用[日曆重跑命令](RESEARCH_ALERTS.md#七日行情與跨週日曆缺口)，
+   指向同一份擴充後索引，各取下表三個 `--as-of`，每次指定不同的 `--output`。
+
+| 截止時間 | 可見日曆條數 | 上市確認第 5 日 | 上櫃原組確認第 5 日 | 另組確認第 5 日 |
+| --- | ---: | ---: | ---: | ---: |
+| 追加週末前 | 13 | 0 / 5 | 0 / 10 | 0 / 2 |
+| 兩市週末已登錄，未登錄上櫃 21 日 | 15 | 5 / 5 | 0 / 10 | 0 / 2 |
+| 三條皆登錄 | 16 | 5 / 5 | 10 / 10 | 2 / 2 |
+
+未確認的第 5 日均為 `unknown_calendar`。最後一次截止兩市各有七個開市日、兩個休市日，
+三庫所選股票均有七次報價及收盤，無開市缺列。事件後第 1、5 個開市日為 16、22 日，
+分別對應第 1、5 筆報價。逐筆核回原件，三次截止的報價與首次來源不變。
+第 20 個開市日超出報告區間。事件衡量仍使用 `quote_observations`。
