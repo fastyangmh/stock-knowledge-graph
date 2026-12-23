@@ -723,5 +723,39 @@
     "usage": "offline_saved_receipt_only",
     "attribution": "金融監督管理委員會證券期貨局／臺灣證券交易所，政府資料開放平臺資料集 11680，政府資料開放授權條款第1版",
     "manual_capture_reviewed_at": "2026-12-17"
+  },
+  {
+    "dataset_id": "twse_odd_11676",
+    "title": "零股交易行情單",
+    "kind": "market_session",
+    "enabled": false,
+    "format": "csv",
+    "provider": "金融監督管理委員會證券期貨局／臺灣證券交易所",
+    "dataset_url": "https://data.gov.tw/dataset/11676",
+    "resource_url": "https://www.twse.com.tw/exchangeReport/TWT53U?response=open_data",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-23",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局／臺灣證券交易所，政府資料開放平臺資料集 11676，政府資料開放授權條款第1版",
+    "manual_capture_reviewed_at": "2026-12-23"
+  },
+  {
+    "dataset_id": "twse_fixed_11678",
+    "title": "盤後定價交易",
+    "kind": "market_session",
+    "enabled": false,
+    "format": "csv",
+    "provider": "金融監督管理委員會證券期貨局／臺灣證券交易所",
+    "dataset_url": "https://data.gov.tw/dataset/11678",
+    "resource_url": "https://www.twse.com.tw/exchangeReport/BFT41U?response=open_data",
+    "license_url": "https://data.gov.tw/license",
+    "license_reviewed": true,
+    "redistribution_reviewed": false,
+    "reviewed_at": "2026-12-23",
+    "usage": "offline_saved_receipt_only",
+    "attribution": "金融監督管理委員會證券期貨局／臺灣證券交易所，政府資料開放平臺資料集 11678，政府資料開放授權條款第1版",
+    "manual_capture_reviewed_at": "2026-12-23"
   }
 ]

@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
+from typing import NamedTuple
 from urllib.error import HTTPError
 
 from local.crawl_financial import main
@@ -16,6 +17,32 @@ from local.tpex_action_evidence import COLUMNS as ACTION_COLUMNS
 from local.offline_receipt import read_receipt, verified_capture
 from local.tests.test_announcement_import import ROW as ANNOUNCEMENT_ROW, announcement_csv
 from local.tests.test_industry_import import ROW as INDUSTRY_ROW, industry_csv
+
+ODD_HEADER = '證券代號,證券名稱,成交股數,成交筆數,成交金額,成交價,最後揭示買價,最後揭示買量,最後揭示賣價,最後揭示賣量\n'
+FIXED_HEADER = '證券代號,證券名稱,成交數量,成交筆數,成交金額,成交價,最後揭示買量,最後揭示賣量\n'
+
+
+class SessionSample(NamedTuple):
+    dataset: str
+    prefix: str
+    source: str
+    header: str
+    row: str
+    empty: str
+    unit: str
+    amount: str
+    zero: str
+
+
+SESSIONS = [
+    SessionSample('11676', 'TWT53U', 'twse_odd_11676', ODD_HEADER,
+                  '01234A,甲,10,2,150,15.00,12,1,,\n', '2000,乙,,,,,,,15,2\n', '成交股數', '150',
+                  '3000,丙,0,0,0,15.00,12,1,,\n'),
+    SessionSample('11678', 'BFT41U', 'twse_fixed_11678', FIXED_HEADER,
+                  '01234A,甲,10,2,150000,15.00,1,\n', '2000,乙,,,,15,,2\n', '成交數量', '150000',
+                  '3000,丙,0,0,0,15.00,1,\n'),
+]
+
 
 TWSE_BLOCK_HEADER = '日期,交易別,類別,成交股數,成交股數占市場比重%,成交金額,成交金額占市場比重%\n'
 TWSE_BLOCKS = ('1090103,逐筆交易,單一證券,12,0.02,120,0.10\n'
@@ -685,6 +712,104 @@ class CrawlTests(unittest.TestCase):
             with self.subTest(period=period):
                 self.reply(LISTED + ROW.replace('108Q3', period))
                 self.assertEqual(self.crawl('11764'), 0)
+
+    def test_session_receipts_keep_raw_units_and_production_dates(self):
+        for case in SESSIONS:
+            dataset, row = case.dataset, case.row
+            with self.subTest(dataset=dataset):
+                data = case.header + row + case.empty + case.zero
+                filename = case.prefix + '_ALL_20200102.csv'
+                self.reply(data, disposition=f'attachment; filename="{filename}"')
+                self.assertEqual(self.crawl(dataset), 0)
+                manifest, = self.root.glob(f'*/{dataset}/manifest.json')
+                receipt, body = read_receipt(manifest, int(dataset))
+                self.assertEqual(body, data.encode('utf-8-sig'))
+                _, entry = verified_capture(case.source, int(dataset), receipt, body)
+                result, = json.loads((manifest.parents[1]/'report.json').read_bytes())
+                self.assertEqual(result['filename'], filename)
+                self.assertEqual(result['production_date'], '2020-01-02')
+                self.assertNotIn('trade_date', result)
+                self.assertEqual(result['sha256'], entry['sha256'])
+                self.assertEqual((result['rows'], result['reported_rows']), (3, 2))
+                self.assertEqual(result['totals'], {case.unit: '10', '成交筆數': '2', '成交金額': case.amount})
+
+    def test_session_numeric_limits(self):
+        limit = '9' * 20
+        for case in SESSIONS:
+            for price, size, expected in [(limit + '.' + limit, limit, 0),
+                                          (limit + '0', '1', 2), ('1.' + limit + '0', '1', 2),
+                                          ('1', limit + '0', 2)]:
+                with self.subTest(dataset=case.dataset, price=price, size=size):
+                    fields, = csv.DictReader(io.StringIO(case.header + case.row))
+                    fields.update(成交價=price, 最後揭示買量=size)
+                    output = io.StringIO()
+                    csv.writer(output).writerow(fields.values())
+                    row = output.getvalue()
+                    self.reply(case.header + row, disposition=f'attachment; filename="{case.prefix}_ALL_20200102.csv"')
+                    self.assertEqual(self.crawl(case.dataset), expected)
+
+    def test_session_counts_explicit_zeroes_without_price(self):
+        self.reply_batch({
+            'TWT53U': self.responder(ODD_HEADER + '1000,甲,0,0,0,,,,,\n',
+                                     disposition='attachment; filename="TWT53U_ALL_20200101.csv"'),
+            'BFT41U': self.responder(FIXED_HEADER + '1000,甲,0,0,0,,,\n',
+                                     disposition='attachment; filename="BFT41U_ALL_20200102.csv"'),
+        })
+        self.assertEqual(self.crawl('11676', '11678'), 0)
+        report, = self.root.glob('*/report.json')
+        for result in json.loads(report.read_bytes()):
+            self.assertEqual(result['reported_rows'], 1)
+            self.assertEqual(list(result['totals'].values()), ['0', '0', '0'])
+
+    def test_session_rejects_ambiguous_dates_before_saving(self):
+        for case in SESSIONS:
+            disposition = f'attachment; filename="{case.prefix}_ALL_20200102.csv"'
+            for bad in (None, [disposition, disposition], disposition.replace(case.prefix, 'MI_MARGN'),
+                        disposition.replace('20200102', '20200230'), disposition.replace('2020', '2999')):
+                with self.subTest(dataset=case.dataset, bad=bad):
+                    self.reply(case.header + case.row, disposition=bad)
+                    self.assertEqual(self.crawl(case.dataset), 2)
+        self.assertFalse(list(self.root.rglob('*.response')))
+        for report in self.root.glob('*/report.json'):
+            self.assertEqual(json.loads(report.read_bytes())[0]['reason'], 'invalid_filename')
+
+    def test_session_does_not_allow_trade_date_even_in_mixed_batches(self):
+        for case in SESSIONS:
+            with self.assertRaises(SystemExit) as failure, redirect_stderr(io.StringIO()):
+                self.crawl('11764', '--datasets', case.dataset, '--trade-date', '2020-01-02')
+            self.assertEqual(failure.exception.code, 2)
+        self.http.assert_not_called()
+
+    def test_session_rejects_malformed_rows_before_saving(self):
+        for case in SESSIONS:
+            header, row = case.header, case.row
+            for bad in (header, header.replace(case.unit, '股數') + row, header + row * 2,
+                        header + row.replace('01234A', 'X'), header + row.replace('甲', ''),
+                        header + row.rstrip() + ',\n', header + row.rsplit(',', 1)[0],
+                        header + row.replace(',10,', ',,'),
+                        header + row.replace(',10,', ',-1,'), header + row.replace(',2,', ',1.5,'),
+                        header + row.replace('150', '9' * 21), header + row.replace('15.00', ''),
+                        header + row.replace('15.00', '1e9'), header + row.replace(',1,', ',NaN,'),
+                        header + case.empty.replace(',,,', ',,1,', 1)):
+                with self.subTest(dataset=case.dataset, bad=bad):
+                    self.reply(bad, disposition=f'attachment; filename="{case.prefix}_ALL_20200102.csv"')
+                    self.assertEqual(self.crawl(case.dataset), 2)
+        self.assertFalse(list(self.root.rglob('manifest.json')))
+        self.assertFalse(list(self.root.rglob('*.response')))
+
+    def test_invalid_session_does_not_discard_other_report(self):
+        self.reply_batch({
+            'TWT53U': self.responder(ODD_HEADER, disposition='attachment; filename="TWT53U_ALL_20200101.csv"'),
+            'BFT41U': self.responder(FIXED_HEADER + '1000,甲,,,,10,,\n',
+                                     disposition='attachment; filename="BFT41U_ALL_20200102.csv"'),
+        })
+        self.assertEqual(self.crawl('11676', '11678'), 2)
+        report, = self.root.glob('*/report.json')
+        first, second = json.loads(report.read_bytes())
+        self.assertEqual(first['reason'], 'invalid_csv')
+        self.assertEqual(second['reported_rows'], 0)
+        self.assertTrue((report.parent/'11678/manifest.json').is_file())
+        self.assertFalse((report.parent/'11676/manifest.json').exists())
 
     def test_margin_filename_is_production_only(self):
         text = MARGIN + MARGIN_ROW

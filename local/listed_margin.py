@@ -2,7 +2,6 @@
 import re
 
 from .offline_receipt import csv_records
-from .official_adapter import report_date
 
 
 COLUMNS = ('股票代號 股票名稱 融資買進 融資賣出 融資現金償還 融資前日餘額 融資今日餘額 融資限額 '
@@ -15,17 +14,6 @@ def check_balance(increase, decrease, repaid, previous, current):
     if previous + increase - decrease - repaid != current:
         raise ValueError('inconsistent 11680 balance')
     return True
-
-
-def production_info(headers, received_day):
-    disposition, = headers.get_all('Content-Disposition', [])
-    match = re.fullmatch(r'attachment; filename="(MI_MARGN_ALL_([0-9]{8})[.]csv)"', disposition or '')
-    if not match:
-        raise ValueError('missing 11680 production date')
-    produced = report_date(match[2])
-    if produced > received_day:
-        raise ValueError('future 11680 production date')
-    return dict(filename=match[1], production_date=produced.isoformat())
 
 
 def summary(body):
