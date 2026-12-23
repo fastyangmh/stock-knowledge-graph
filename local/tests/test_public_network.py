@@ -143,3 +143,27 @@ def test_fractional_constants_excluded_and_rank_before_rounding():
     result = rank_companies(groups, changes, [], [])
     assert not result['1004']['price']
     assert result['1001']['price'] == [['1003', 1], ['1002', 1]]
+
+
+def test_public_title_rejects_character_references_but_keeps_plain_ampersands():
+    from local.network_schema import public_title
+
+    assert public_title('代子公司 A&B 公告取得設備') == '代子公司 A&B 公告取得設備'
+    for title in ('背書保證&#12198;額', '法說會&#x91d1;', '法說會&#50', '法說會&amp;簡報'):
+        assert public_title(title) is None
+
+
+def test_unreadable_titles_are_rejected_even_in_a_prebuilt_network():
+    import pytest
+    from local.network_schema import REVISION, validate_network
+
+    company = dict(name='甲', market='twse', sector='電子', eps=None, source=None, yoy=None,
+                   price=[], industry=[], semantic=[])
+    doc = dict(code='1001', title='公告參加法人說明會', row=2, at='2026-01-02T12:00:00+08:00')
+    network = dict(model=REVISION, as_of='2026-01-05', quarter='2025-09-30', month='2025-11-30',
+                   days=[f'2026-01-0{i}' for i in range(1, 6)], companies={'1001': company}, documents=[doc])
+    validate_network(network)
+    for token in ('\ue051', '\U000f0001', '\ufffd', '&#12198;'):
+        doc['title'] = f'公告參加{token}法人說明會'
+        with pytest.raises(ValueError, match='network'):
+            validate_network(network)
