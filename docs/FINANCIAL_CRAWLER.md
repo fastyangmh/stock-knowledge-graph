@@ -48,7 +48,7 @@ uv run --locked python -m local.crawl_financial --datasets 11764 11373
   若有失敗或跳過，批次退出 2。檢查報告的 `reason` 或 `http_status`，保留已驗的獨立原件。
   缺少批次報告時視為中斷。不要拼接不同日期或回填不存在的舊收件時間。
 - 11632 和 17249 可與 11387 同批取得。僅 11387 可交給資券匯入器，另兩份保留原始尺度供核對。
-- 估值、上市融資融券、上櫃融資排行與上櫃自營商彙總表僅供私有查閱。11857 的金額不代替 11856 的股數，請檢查報告中的 `net_differences`。
+- 估值、上市融資融券、上櫃融資排行與上櫃自營商彙總表僅供私有查閱。11857 成功保存時一律列出 `unit_status=unverified`。請另查 `net_differences`，即使算式全符也不可推定幣別、倍率或換算股數。
   季報與上櫃法人、資券日報可依[季報](QUARTERLY_STATEMENTS.md)、[法人](INSTITUTIONAL_TRADING.md)、
   [資券](MARGIN_TRADING.md)指定代碼重播。每次使用新的輸出路徑。
 
