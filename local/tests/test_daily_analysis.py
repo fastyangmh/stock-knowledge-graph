@@ -64,6 +64,31 @@ class DailyAnalysisTests(unittest.TestCase):
         self.assertEqual(day, DAY)
         self.assertEqual(changes, {'1002': 0.25, '2000': -0.1})
 
+    def test_daily_names_are_available_even_when_quote_values_are_missing(self):
+        from datetime import date
+        from local.network_export import read_prices
+
+        names = {}
+        folders = {'twse': self.inputs/'11549', 'tpex': self.inputs/'11371'}
+        _, changes = read_prices(folders, date.fromisoformat(DAY), quote_names=names)
+        self.assertEqual(names['twse', '1002'], '丙')
+        self.assertEqual(names['tpex', '2001'], '己')
+        self.assertNotIn('1002', changes)
+        self.assertNotIn('2001', changes)
+
+    def test_latest_names_exclude_history_and_keep_market_identity(self):
+        from datetime import date
+        from local.network_export import price_history
+
+        latest = self.inputs
+        self.inputs = self.root / 'earlier'
+        self.capture('twse', [['1090101', '2000', '舊名', '1', '1', '1', '1', '1', '1', '1']])
+        self.capture('tpex', [['1090101', '3000', '前名', '1', '1', '1', '1', '1', '1', '1']])
+        history = [(self.inputs/'11549', self.inputs/'11371')]
+        _, names = price_history(history, latest, date.fromisoformat(DAY))
+        self.assertEqual({key: value for key, value in names.items() if key[1] in {'2000', '3000'}},
+                         {('tpex', '2000'): '戊'})
+
     def preview(self, day=DAY):
         from local.daily_analysis import main
         main(['--captures', str(self.inputs), '--trade-date', day, '--output', str(self.output)])

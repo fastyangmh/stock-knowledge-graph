@@ -1,5 +1,6 @@
 """Closed public projection for the two-market company explorer."""
 import calendar
+from html.entities import html5
 import math
 import unicodedata
 import re
@@ -44,6 +45,12 @@ def text(value, limit):
 
 def public_title(title):
     clean = ' '.join(title.split())
+    if any(unicodedata.category(c) == "Co" or c == "\ufffd" for c in clean):
+        return None
+    if re.search(r'&#(?:[0-9]|[xX][0-9a-fA-F])', clean):
+        return None
+    if any(name in html5 for name in re.findall(r'&([a-zA-Z][a-zA-Z0-9]+;)', clean)):
+        return None
     normalized = unicodedata.normalize('NFKC', clean)
     normalized = ''.join('-' if unicodedata.category(c) == 'Pd' or c == '−' else c for c in normalized)
     if re.search(r'(?:0|\+886)[\s().-]*[2-9](?:[\s().-]*[0-9]){7,8}', normalized):

@@ -143,3 +143,48 @@ def test_fractional_constants_excluded_and_rank_before_rounding():
     result = rank_companies(groups, changes, [], [])
     assert not result['1004']['price']
     assert result['1001']['price'] == [['1003', 1], ['1002', 1]]
+
+
+def test_public_title_rejects_character_references_but_keeps_plain_ampersands():
+    from local.network_schema import public_title
+
+    assert public_title('代子公司 A&B 公告取得設備') == '代子公司 A&B 公告取得設備'
+    for title in ('背書保證&#12198;額', '法說會&#x91d1;', '法說會&#50', '法說會&amp;簡報'):
+        assert public_title(title) is None
+
+
+def test_unreadable_titles_are_rejected_even_in_a_prebuilt_network():
+    import pytest
+    from local.network_schema import REVISION, validate_network
+
+    company = dict(name='甲', market='twse', sector='電子', eps=None, source=None, yoy=None,
+                   price=[], industry=[], semantic=[])
+    doc = dict(code='1001', title='公告參加法人說明會', row=2, at='2026-01-02T12:00:00+08:00')
+    network = dict(model=REVISION, as_of='2026-01-05', quarter='2025-09-30', month='2025-11-30',
+                   days=[f'2026-01-0{i}' for i in range(1, 6)], companies={'1001': company}, documents=[doc])
+    validate_network(network)
+    for token in ('\ue051', '\U000f0001', '\ufffd', '&#12198;'):
+        doc['title'] = f'公告參加{token}法人說明會'
+        with pytest.raises(ValueError, match='network'):
+            validate_network(network)
+
+
+def test_public_name_prefers_current_issuer_over_older_names():
+    from local.network_export import public_short_name
+
+    assert public_short_name('現名', '舊名', '甲股份有限公司', '舊名') == '現名'
+
+
+def test_agreeing_short_names_replace_only_a_missing_issuer_name():
+    from local.network_export import public_short_name
+
+    for issuer in (None, '', '-', '--', 'N/A', 'n/a'):
+        assert public_short_name(issuer, '甲', '甲股份有限公司', '甲') == '甲'
+
+
+def test_full_or_unconfirmed_names_stay_pending():
+    from local.network_export import public_short_name
+
+    for statement, quote in [('甲', '乙'), ('甲', None), (None, '甲'), ('', ''), ('N/A', 'N/A'),
+                             ('--', '--'), ('甲企業', '甲企業'), ('乙股份有限公司', '乙股份有限公司')]:
+        assert public_short_name('', statement, '甲企業', quote) == '簡稱待確認'
