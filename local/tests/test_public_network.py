@@ -188,3 +188,16 @@ def test_full_or_unconfirmed_names_stay_pending():
     for statement, quote in [('甲', '乙'), ('甲', None), (None, '甲'), ('', ''), ('N/A', 'N/A'),
                              ('--', '--'), ('甲企業', '甲企業'), ('乙股份有限公司', '乙股份有限公司')]:
         assert public_short_name('', statement, '甲企業', quote) == '簡稱待確認'
+
+
+def test_operating_equipment_acquisition_matches_only_the_same_action():
+    groups = dict.fromkeys(['1001', '1002', '1003', '1004', '1005', '1006'], '甲')
+    docs = [dict(code=code, title=title) for code, title in zip(groups, (
+        '取得機器設備', '取得供營業用機器設備', '取得供營業用之 機器設備',
+        '處分供營業用機器設備', '訂購機器設備', '取得供營業用之土地'))]
+    result = rank_companies(groups, {}, docs, [[1, 0], [1, 0], [4, 3], [1, 0], [1, 0], [1, 0]])
+    assert result['1001']['semantic'] == [
+        ['1002', 1, 0, 1, '設備取得'], ['1003', .8, 0, 2, '設備取得']]
+    assert result['1003']['semantic'][0] == ['1001', .8, 2, 0, '設備取得']
+    for code in ('1004', '1005', '1006'):
+        assert not result[code]['semantic']
