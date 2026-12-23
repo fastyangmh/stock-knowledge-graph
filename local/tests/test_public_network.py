@@ -167,3 +167,24 @@ def test_unreadable_titles_are_rejected_even_in_a_prebuilt_network():
         doc['title'] = f'公告參加{token}法人說明會'
         with pytest.raises(ValueError, match='network'):
             validate_network(network)
+
+
+def test_public_name_prefers_current_issuer_over_older_names():
+    from local.network_export import public_short_name
+
+    assert public_short_name('現名', '舊名', '甲股份有限公司', '舊名') == '現名'
+
+
+def test_agreeing_short_names_replace_only_a_missing_issuer_name():
+    from local.network_export import public_short_name
+
+    for issuer in (None, '', '-', '--', 'N/A', 'n/a'):
+        assert public_short_name(issuer, '甲', '甲股份有限公司', '甲') == '甲'
+
+
+def test_full_or_unconfirmed_names_stay_pending():
+    from local.network_export import public_short_name
+
+    for statement, quote in [('甲', '乙'), ('甲', None), (None, '甲'), ('', ''), ('N/A', 'N/A'),
+                             ('--', '--'), ('甲企業', '甲企業'), ('乙股份有限公司', '乙股份有限公司')]:
+        assert public_short_name('', statement, '甲企業', quote) == '簡稱待確認'
