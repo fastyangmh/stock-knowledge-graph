@@ -113,7 +113,7 @@
 ### P1-04｜籌碼資料
 
 [M3-04 上櫃法人](../.scratch/m3-evidence-sources/issues/04-institutional.md) 已驗 11856 單日匯入、重播、稽核與還原。
-[M3-10 獨立抽檢、真實修訂與上市權利](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md) 已補驗兩日 92 檔與單日缺列重播，同源對照相符。獨立原件、實際修訂及上市使用條件仍待補。
+[M3-10 獨立抽檢、真實修訂與上市權利](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md) 已補驗兩日 92 檔與單日缺列重播。另核對[五欄與同日兩版](INSTITUTIONAL_TRADING.md#法人股數逐欄核對)，七檔十版還原通過。獨立原件、正式修訂與撤回、外資自營商非零樣本及上市使用條件仍待補。
 [自營商彙總表 11857](INSTITUTIONAL_TRADING.md#上櫃自營商彙總表與法人明細對照) 已驗私有取件及原值差異，另驗第三日 11856。彙總表金額無法佐證法人股數。
 [M3-05 上櫃融資融券](../.scratch/m3-evidence-sources/issues/05-margin.md) 已驗 11387 單日匯入、重播與法人共庫還原。
 [上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可私有擷取，已核對檔名產製日、空白及同源 API，交易日與數量定義仍待確認。
