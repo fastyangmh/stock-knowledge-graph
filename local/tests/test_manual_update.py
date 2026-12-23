@@ -87,6 +87,39 @@ class ManualUpdateTests(unittest.TestCase):
                          price_file=str(prices), price_sha256=hashlib.sha256(prices.read_bytes()).hexdigest(),
                          expected_revenue_month='2019-12')
 
+    def assert_standalone_rejected(self, runs):
+        from local import research
+
+        with self.assertRaisesRegex(ValueError, 'separate output'):
+            research.main(['--input', str(self.market/'jobs/daily/input.json'), '--symbols', '1000',
+                           '--history-db', str(self.base/'separate.db'), '--output-root', str(runs)])
+        self.assertFalse((self.base/'separate.db').exists())
+
+    def test_research_preserves_manual_catalog(self):
+        from local.bundle_audit import catalog
+
+        self.replay_sources()
+        self.assertEqual(self.invoke()[0], 0)
+        runs = self.market/'runs'
+        before = catalog(runs)[0]
+        self.assert_standalone_rejected(runs)
+        self.assertEqual(catalog(runs)[0], before)
+        self.assertEqual(self.invoke()[0], 0)
+
+    def test_research_preserves_interrupted_first_manual_promotion(self):
+        from local.bundle_audit import catalog
+
+        self.replay_sources()
+        self.interrupt_promotion('daily')
+        runs = self.market/'runs'
+        marker, = runs.glob('.research-stage-manual-*')
+        before = marker.read_bytes()
+        self.assert_standalone_rejected(runs)
+        self.assertEqual(marker.read_bytes(), before)
+        self.assertFalse((runs/'latest.json').exists())
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertTrue(catalog(runs)[0]['latest_valid'])
+
     def test_replayed_financial_period_and_dates_are_distinct_from_price_day(self):
         self.replay_sources()
         code, result = self.invoke(through='normalize')
