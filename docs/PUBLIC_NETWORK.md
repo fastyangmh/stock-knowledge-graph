@@ -16,6 +16,8 @@
 
 公司範圍取當期產業分類表。主旨只取本次每日重大訊息內可對應該市場公司的紀錄。排除部分人事、訴訟、聯絡資訊及過長主旨，保留原始資料在私有目錄。模型用固定的 [多語 MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)，只編碼畫面主旨。分類詞見 `local/network_schema.py`。共同主題排除同時提及資金貸與和背書保證的共用法規名稱。「新增資金貸與」和「新增資本支出」中的「新增」與後一詞分開判讀，避免誤列為增資。配對在同主題內比較且排除自身，取最高分的兩份文件。分數無法保證事件內容一致。
 
+若公告主旨包含 HTML 數字字元參照、以分號結尾的 HTML 具名參照、Unicode 私用字或替代字元 U+FFFD，公開匯出器會在編碼前略過整則。發布驗證也會拒絕這些主旨。此舉會減少可比較的主旨，保留的證據仍沿用原始 CSV 列號。一般文字中的 & 可保留。
+
 ## 重播
 
 在新的私有根目錄使用 [crawl_financial](FINANCIAL_CRAWLER.md) 取得上述公告、產業、八份綜合損益表和兩份最新日報。每個編號保留一份成功的 capture 目錄，兩市最新日報同批。用 [collect_official](../local/collect_official.py) 分市場取得公司與營收各一份，放到根目錄下的 twse 和 tpex。各自使用經確認的公司和營收兩筆來源設定，核回正式登錄表。當次擷取日、季度及營收月份須分別一致。
