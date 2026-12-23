@@ -75,7 +75,7 @@
 
 [M3-23 手動金融爬蟲](../.scratch/m3-evidence-sources/issues/23-financial-crawler.md)
 已驗兩市估值日檔與 18 份既有資料源的原件及收據。估值限私有查閱。
-另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息、兩市開市佐證、鉅額交易統計與兩市個股日報後，手動爬蟲共支援 39 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
+另驗上市資券、上櫃自營商彙總、兩份融資排行、兩市每日重大訊息及產業季表，加上上櫃融券與借券賣出對照、兩份新聞清單、上櫃除權息、兩市開市佐證、鉅額交易統計、兩市個股日報、上市零股與盤後定價交易後，手動爬蟲共支援 41 個編號。見[操作與備份架構](FINANCIAL_CRAWLER.md)。
 
 **工作：** 先驗證現有核准的公司基本資料、月營收、TWSE／TPEx盤後行情，使用明確代碼，不等待名單；比對 `collect_official.py`、`official_adapter.py`、`market_prices.py` 的欄位假設。
 
@@ -92,6 +92,8 @@
 [M1-09 行情單位與交易範圍抽檢](../.scratch/private-research-ready/issues/09-market-unit-review.md) 已驗收七欄工具與版本隔離。兩市場原日的尺度與獨立參考仍待補件。
 
 [M1-13 兩市鉅額交易統計](../.scratch/private-research-ready/issues/13-block-trades.md) 已驗逐日加總與分類定位。上市成交金額差異及適用口徑仍待獨立佐證。
+
+[M1-15 上市零股與盤後定價交易](../.scratch/private-research-ready/issues/15-twse-session-reports.md) 已驗私有擷取及分表加總。兩表無交易日，仍無法核回個股日報的全部差額。
 
 [M1-08 月營收單位與獨立抽檢](../.scratch/private-research-ready/issues/08-financial-unit-review.md) 已驗收證據式換算、兩市場原件重播及企業揭露比較。
 
