@@ -891,6 +891,7 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(receipt['url'], 'https://www.tpex.org.tw/web/stock/3insti/dealer_trading/'
                          'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data')
         result, = json.loads((path.parents[1]/'report.json').read_bytes())
+        self.assertEqual(result['unit_status'], 'unverified')
         self.assertEqual((result['rows'], result['trade_date']), (1, '2020-01-02'))
 
     def test_dealer_rejects_incomplete_or_ambiguous_ranking_without_receipt(self):
@@ -920,6 +921,7 @@ class CrawlTests(unittest.TestCase):
         self.assertEqual(self.crawl('11857'), 0)
         report, = self.root.glob('*/report.json')
         result, = json.loads(report.read_bytes())
+        self.assertEqual(result['unit_status'], 'unverified')
         self.assertEqual(result['net_differences'], dict(proprietary=1, hedging=2, total=1, rows=2))
         self.assertEqual((report.parent/'11857/11857.response').read_bytes(), text.encode('utf-8-sig'))
         self.assertNotIn('示例', report.read_text())
