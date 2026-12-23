@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from . import announcement_import, crawl_financial, daily_analysis
 from .dates import analysis_cutoff
-from .market_prices import FEEDS, quote_records, open_close
+from .market_prices import FEEDS, FIELDS, quote_records, open_close
 from .network_schema import INCOME, REVISION, public_title
 from .official_adapter import csv_rows, dataset_profile, number, month_end
 from .offline_receipt import read_receipt, verified_entry, read_private, MAX_RESPONSE
@@ -20,9 +20,10 @@ from .validate_release import validate_data_dir
 TAIPEI = ZoneInfo('Asia/Taipei')
 
 
-def read_prices(folders, as_of):
+def read_prices(folders, as_of, *, quote_names=None):
     day = None
     changes = {}
+    names = {}
     for market, feed in FEEDS.items():
         dataset = int(feed['dataset_id'])
         manifest, body = read_receipt(folders[market] / 'manifest.json', dataset)
@@ -31,6 +32,11 @@ def read_prices(folders, as_of):
         if analysis_cutoff(receipt['received_at']).astimezone(TAIPEI).date() > as_of:
             raise ValueError('later receipt cannot enter earlier network')
         day, prices, _ = quote_records(body, market, receipt['received_at'], day)
+        if quote_names is not None:
+            # Price normalization omits TWSE rows with no trade values, even when named.
+            columns = dict(zip(FIELDS, feed['columns'], strict=True))
+            for row in csv_rows(body, strict=True):
+                names[market, row[columns['symbol']]] = row[columns['name']]
         for row in prices['records']:
             pair = open_close(row)
             if pair is None:
@@ -40,6 +46,8 @@ def read_prices(folders, as_of):
                 raise ValueError('ambiguous cross-market ticker')
             first, last = pair
             changes[code] = float((last - first) / first)
+    if quote_names is not None:
+        quote_names.update(names)
     return day, changes
 
 
@@ -84,7 +92,19 @@ def official_rows(root, market, kind, day):
     return by_code
 
 
-def company_rows(root, market, classification, day):
+def public_short_name(issuer_name, statement_name, full_name, quote_name):
+    def present(name):
+        return name and name.strip().upper() not in {'', '-', '--', 'N/A'} and '\x00' not in name
+
+    if present(issuer_name):
+        return issuer_name
+    if (present(statement_name) and statement_name == quote_name
+            and statement_name != full_name and '有限公司' not in statement_name):
+        return statement_name
+    return '簡稱待確認'
+
+
+def company_rows(root, market, classification, day, quote_names):
     manifest, body, _ = captured(root, classification, day)
     quarter = crawl_financial.industry_summary(classification, manifest, body)['period_end']
     issuers = official_rows(root, market, 'companies', day)
@@ -104,13 +124,15 @@ def company_rows(root, market, classification, day):
             if code in earnings:
                 raise ValueError('ambiguous income statement')
             field = '基本每股盈餘' if dataset == 92000 else '基本每股盈餘（元）'
-            earnings[code] = dataset, number(row[field])
+            earnings[code] = dataset, number(row[field]), row['公司名稱']
 
     companies = {}
     for row in csv_rows(body, strict=True):
         code = row['公司代號']
-        name = issuers.get(code, {}).get('公司簡稱') or row['公司名稱']
-        source, eps = earnings.get(code, (None, None))
+        source, eps, statement_name = earnings.get(code, (None, None, None))
+        name = public_short_name(issuer_name=issuers.get(code, {}).get('公司簡稱'),
+                                 statement_name=statement_name, full_name=row['公司名稱'],
+                                 quote_name=quote_names.get((market, code)))
         yoy = number(revenue[code]['營業收入-去年同月增減(%)']) if code in revenue else None
         companies[code] = dict(name=name, market=market, sector=row['產業別'], eps=eps, source=source, yoy=yoy)
     return quarter, month, companies
@@ -143,30 +165,39 @@ def encode_titles(titles):
     return encoder.encode(titles, show_progress_bar=False)
 
 
+def price_history(history, current, day):
+    samples = {}
+    quote_names = {}
+    latest = current / '11549', current / '11371'
+    for listed, otc in history + [latest]:
+        folders = {'twse': listed, 'tpex': otc}
+        trade, values = read_prices(folders, day, quote_names=quote_names if (listed, otc) == latest else None)
+        if samples and trade <= max(samples):
+            raise ValueError('price snapshots must be chronological')
+        samples[trade] = values
+    return samples, quote_names
+
+
 def export(root, history, output):
     root = guarded_private_path(root)
     first = batch_file(root, 18415)
     receipt, = json.loads(read_receipt(first / 'manifest.json', 18415)[0])
     day = analysis_cutoff(receipt['received_at']).astimezone(TAIPEI).date()
+    current, = {batch_file(root, n).parent for n in (11549, 11371)}
+    for dataset in (11549, 11371):
+        captured(root, dataset, day)
+    samples, quote_names = price_history(history, current, day)
     companies, docs, periods = {}, [], set()
     for market, sector, news in [('twse', 20756, 18415), ('tpex', 20757, 18418)]:
-        quarter, month, rows = company_rows(root, market, sector, day)
+        quarter, month, rows = company_rows(root, market, sector, day, quote_names)
         periods.add((quarter, month))
         if companies.keys() & rows.keys():
             raise ValueError('duplicate cross-market company')
         companies.update(rows)
         docs.extend(headlines(root, news, day, rows))
     (quarter, month), = periods
-    current, = {batch_file(root, n).parent for n in (11549, 11371)}
-    for dataset in (11549, 11371):
-        captured(root, dataset, day)
-    samples = {}
-    for listed, otc in history + [(current / '11549', current / '11371')]:
-        trade, values = read_prices({'twse': listed, 'tpex': otc}, day)
-        if samples and trade <= max(samples):
-            raise ValueError('price snapshots must be chronological')
-        samples[trade] = values
     net = build_network(companies, docs, samples, day.isoformat(), quarter, month, encode_titles)
+    trade = max(samples)
     daily_analysis.main(['--captures', str(current), '--trade-date', trade, '--output', str(output)])
     path = guarded_private_path(output) / 'manifest.json'
     manifest = json.loads(path.read_bytes())
