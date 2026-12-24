@@ -16,7 +16,7 @@ uv run --locked python -m local.crawl_financial --datasets 11764 11373
 | 上櫃融券與借券賣出餘額、成交量值，限私有查核 | [11632、17249](MARGIN_TRADING.md#上櫃融券與借券賣出交叉核對) |
 | 上櫃融資使用率、增加排行，限私有查核 | [20212、20213](MARGIN_TRADING.md#上櫃融資排行與餘額對照) |
 | 上櫃自營商買賣超彙總表，限私有查核 | [11857](INSTITUTIONAL_TRADING.md#上櫃自營商彙總表與法人明細對照) |
-| 上市融資融券，僅保存原件及產製日期 | [11680](MARGIN_TRADING.md#上市資券原件與產製日期) |
+| 上市融資融券，取件後另行[查證交易日](MARGIN_TRADING.md#上市交易日查證與匯入) | [11680](MARGIN_TRADING.md#上市資券原件與產製日期) |
 | 上市市場成交及上櫃股票行情，限日曆人工查核 | [11672、11370](CALENDAR_COVERAGE.md#手動取得兩市開市佐證) |
 | 兩市鉅額交易日成交量值統計，限行情核對 | [11756、17265](MARKET_PRICES.md#手動核對兩市鉅額交易統計) |
 | 上市零股、盤後定價交易，限私有行情核對 | [11676、11678](MARKET_PRICES.md#上市零股與盤後定價交易) |
@@ -48,8 +48,8 @@ uv run --locked python -m local.crawl_financial --datasets 11764 11373
   若有失敗或跳過，批次退出 2。檢查報告的 `reason` 或 `http_status`，保留已驗的獨立原件。
   缺少批次報告時視為中斷。不要拼接不同日期或回填不存在的舊收件時間。
 - 11632 和 17249 可與 11387 同批取得。僅 11387 可交給資券匯入器，另兩份保留原始尺度供核對。
-- 估值、上市融資融券、上櫃融資排行與上櫃自營商彙總表僅供私有查閱。11857 成功保存時一律列出 `unit_status=unverified`。請另查 `net_differences`，即使算式全符也不可推定幣別、倍率或換算股數。
-  季報與上櫃法人、資券日報可依[季報](QUARTERLY_STATEMENTS.md)、[法人](INSTITUTIONAL_TRADING.md)、
+- 估值、上櫃融資排行與上櫃自營商彙總表僅供私有查閱。11857 成功保存時一律列出 `unit_status=unverified`。請另查 `net_differences`，即使算式全符也不可推定幣別、倍率或換算股數。
+  季報、上櫃法人與兩市資券日報可依[季報](QUARTERLY_STATEMENTS.md)、[法人](INSTITUTIONAL_TRADING.md)、
   [資券](MARGIN_TRADING.md)指定代碼重播。每次使用新的輸出路徑。
 
 以下將季報收據交給既有匯入器。把變數換成實際批次目錄及該檔內的四位代號。

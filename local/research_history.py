@@ -20,6 +20,7 @@ from .quarterly_observations import CASHFLOW_VERSION, check_same_observation, mi
 from .announcement_evidence import (ANNOUNCEMENT_SOURCES, AnnouncementObservations,
                                     announcement_receipt, announcement_records, document_rank, notice_identity)
 from .chip_evidence import CHIP_SOURCES, chip_receipt
+from .margin_import import LISTED
 from .dates import iso_date, timestamp
 from .financial_definitions import (COMPANY_SOURCE_BY_MARKET, COMPANY_SOURCES, MONTHLY_SOURCES,
                                     financial_definition, source_definitions)
@@ -562,6 +563,9 @@ notices control corrections, withdrawals and republications of managed records.
         receipt = observation_receipt(payload, conn)
         announcements.check(payload)
         reviewed = payload['metadata'].get('reviewed_at')
+        source_id = receipt[0][0] if receipt else None
+        if source_id == LISTED.source_id and timestamp(reviewed) > recorded:
+            raise ValueError('review is later than snapshot registration')
         if receipt and reviewed and timestamp(reviewed) > cutoff:
             continue
         relevant = {s["stock_id"] for s in payload["stocks"]} & stock_ids
@@ -573,9 +577,11 @@ notices control corrections, withdrawals and republications of managed records.
             news.observe(snapshot, payload)
             used_ids.add(checksum)
             continue
-        if relevant or updates_selected_doc:
-            if receipt and raw_receipts.setdefault(receipt[0], receipt[1]) != receipt[1]:
+        # A single undated CSV cannot bind different dates for disjoint selections.
+        if receipt and (source_id == LISTED.source_id or relevant or updates_selected_doc):
+            if raw_receipts.setdefault(receipt[0], receipt[1]) != receipt[1]:
                 raise ValueError('conflicting same-time revision of raw snapshot')
+        if relevant or updates_selected_doc:
             used_ids.add(checksum)
         if 'source_revision' in payload:
             notice = payload['source_revision']
@@ -680,8 +686,8 @@ notices control corrections, withdrawals and republications of managed records.
     if set(selected["stocks"]) != stock_ids:
         raise ValueError("no as-recorded stock coverage for: " + ",".join(sorted(stock_ids-set(selected["stocks"]))))
     selected["documents"] = {key: doc for key, doc in selected["documents"].items() if doc["stock_ids"]}
-    selected['financial_metrics'] = {key: row for key, row in selected['financial_metrics'].items()
-                                     if 'value' in row}
+    for group in ('financial_metrics', 'chip_metrics'):
+        selected[group] = {key: row for key, row in selected[group].items() if 'value' in row}
     payload = {group: [values[k] for k in sorted(values)] for group, values in selected.items()}
     payload["metadata"] = {"observed_at": known_at, "selection_mode": "explicit_symbols_not_index_membership",
                            "known_at": known_at, "snapshot_ids": [s["sha256"] for s in used]}
