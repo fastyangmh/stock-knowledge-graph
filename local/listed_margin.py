@@ -16,13 +16,11 @@ def check_balance(increase, decrease, repaid, previous, current):
     return True
 
 
-def summary(body):
+def rows(body):
     reader = csv_records(body, 11680)
     if next(reader, None) != COLUMNS:
         raise ValueError('unexpected 11680 header')
     seen = set()
-    blanks = zeros = 0
-    checked = dict(financing=0, short=0)
     for row in reader:
         if len(row) != len(COLUMNS):
             raise ValueError('unexpected 11680 row width')
@@ -36,14 +34,24 @@ def summary(body):
             if raw and not re.fullmatch(r'[0-9]{1,16}', raw):
                 raise ValueError('invalid 11680 quantity')
             values[column] = int(raw) if raw else None
-            blanks += values[column] is None
-            zeros += values[column] == 0
-        checked['financing'] += check_balance(
+        financing = check_balance(
             values['融資買進'], values['融資賣出'], values['融資現金償還'],
             values['融資前日餘額'], values['融資今日餘額'])
-        checked['short'] += check_balance(
+        short = check_balance(
             values['融券賣出'], values['融券買進'], values['融券現券償還'],
             values['融券前日餘額'], values['融券今日餘額'])
+        yield row, values, financing, short
     if not seen:
         raise ValueError('empty 11680 report')
-    return dict(rows=len(seen), blank_cells=blanks, zero_cells=zeros, checked_balances=checked)
+
+
+def summary(body):
+    blanks = zeros = count = 0
+    checked = dict(financing=0, short=0)
+    for _, values, financing, short in rows(body):
+        count += 1
+        blanks += sum(v is None for v in values.values())
+        zeros += sum(v == 0 for v in values.values())
+        checked['financing'] += financing
+        checked['short'] += short
+    return dict(rows=count, blank_cells=blanks, zero_cells=zeros, checked_balances=checked)

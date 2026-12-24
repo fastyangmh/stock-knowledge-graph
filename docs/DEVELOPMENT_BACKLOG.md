@@ -118,7 +118,7 @@
 [M3-10 獨立抽檢、真實修訂與上市權利](../.scratch/m3-evidence-sources/issues/10-institutional-sources.md) 已補驗兩日 92 檔與單日缺列重播。另核對[五欄與同日兩版](INSTITUTIONAL_TRADING.md#法人股數逐欄核對)，七檔十版還原通過。獨立原件、正式修訂與撤回、外資自營商非零樣本及上市使用條件仍待補。
 [自營商彙總表 11857](INSTITUTIONAL_TRADING.md#上櫃自營商彙總表與法人明細對照) 已驗私有取件及原值差異，另驗第三日 11856。[五日列印頁核對](INSTITUTIONAL_TRADING.md#彙總表單位核對)後新增單位未核實標記，仍缺正式尺度說明。
 [M3-05 上櫃融資融券](../.scratch/m3-evidence-sources/issues/05-margin.md) 已驗 11387 單日匯入、重播與法人共庫還原。
-[上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可私有擷取，已核對檔名產製日、空白及同源 API，交易日與數量定義仍待確認。
+[上市 11680](MARGIN_TRADING.md#上市資券原件與產製日期) 可[逐股查證交易日後匯入](MARGIN_TRADING.md#上市交易日查證與匯入)，已驗兩日。空白原因、數量尺度及獨立來源仍待核對。
 [上櫃融資排行 20212、20213](MARGIN_TRADING.md#上櫃融資排行與餘額對照) 已驗兩份原件、同源 API、同日 11387 交集及整組還原。
 [上櫃融券與借券賣出](MARGIN_TRADING.md#上櫃融券與借券賣出交叉核對) 已驗 11632、17249 與 11387 同日原件。融券限額的差異保留，未變更單位。
 [M3-11 上市日期、單位及獨立核對](../.scratch/m3-evidence-sources/issues/11-margin-sources.md) 已驗 11387 [五個交易日與舊截止重播](MARGIN_TRADING.md#五日資券重播)。四段融資餘額差異依序為一、二、一、一筆，融券餘額全符。另驗[兩市列印頁](MARGIN_TRADING.md#資券列印頁與原件逐欄核對)，上市四日數量與上櫃備註均核回。仍待差異說明、單位、獨立佐證、正式修訂及上市通用日期與缺值規則。
