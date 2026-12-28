@@ -25,9 +25,20 @@ TOPICS = {
 }
 
 
+ROC_DATE = r'[0-9０-９]{2,3}年[0-9０-９]{1,2}月[0-9０-９]{1,2}日'
+COMPANY_RENAME = re.compile(
+    r'公告本公司名稱由「([^「」]+股份有限公司)」更名為「([^「」]+股份有限公司)」'
+    rf'(?:[，,]公告期間[：:]{ROC_DATE}至{ROC_DATE})?。?'
+)
+
+
 def topics(title):
+    compact = re.sub(r'\s+', '', title)
+    rename = COMPANY_RENAME.fullmatch(compact)
+    if rename:
+        return {'公司更名'} if rename[1] != rename[2] else set()
     # A citation to the joint regulations does not identify which action occurred.
-    compact = re.sub(r'\s+', '', title).replace('資金貸與及背書保證處理準則', '')
+    compact = compact.replace('資金貸與及背書保證處理準則', '')
     # Split 新增 only before known phrases to preserve 更新增資認股基準日.
     compact = re.sub(r'新增(?=資金貸[與予]|資本支出)', '新增 ', compact)
     return {label for label, words in TOPICS.items() if any(word in compact for word in words)}

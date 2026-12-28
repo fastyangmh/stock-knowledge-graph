@@ -201,3 +201,37 @@ def test_operating_equipment_acquisition_matches_only_the_same_action():
     assert result['1003']['semantic'][0] == ['1001', .8, 2, 0, '設備取得']
     for code in ('1004', '1005', '1006'):
         assert not result[code]['semantic']
+
+
+def test_own_company_name_changes_keep_evidence_and_threshold():
+    groups = {'1001': '甲', '1002': '乙', '1003': '丙', '1004': '丁'}
+    docs = [dict(code=code, title=title) for code, title in zip(groups, (
+        '公告本公司名稱由「甲股份有限公司」更名為 「乙股份有限公司」，公告期間： 110年1月2日至110年4月1日',
+        '公告本公司名稱由「丙股份有限公司」更名為「丁投資 股份有限公司」',
+        '公告本公司名稱由「戊股份有限公司」更名為「己股份有限公司」。',
+        '公告本公司每股面額由十元變更為一元，公告期間：110年1月2日至110年4月1日'))]
+    result = rank_companies(groups, {}, docs, [[1, 0], [4, 3], [0, 1], [1, 0]])
+    assert result['1001']['semantic'] == [['1002', .8, 0, 1, '公司更名']]
+    assert result['1002']['semantic'] == [['1001', .8, 1, 0, '公司更名']]
+    assert result['1003']['semantic'] == result['1004']['semantic'] == []
+
+
+def test_company_rename_excludes_proposals_retractions_and_other_entities():
+    from local.network_schema import topics
+    title = '公告本公司名稱由「甲股份有限公司」更名為「乙股份有限公司」'
+    assert topics(title) == {'公司更名'}
+    for other in ('代子公司' + title, '撤銷' + title, title + '之提案', title + '，公告期間：已取消',
+                  title.replace('更名為', '預計更名為'), title.replace('名稱', '簡稱'),
+                  title.replace('本公司', '子公司'), title.replace('甲', '乙')):
+        assert '公司更名' not in topics(other)
+
+
+def test_rename_ranking_includes_full_width_dates_and_exact_cutoff():
+    groups = dict.fromkeys(('1001', '1002', '1003', '1004'), '甲')
+    docs = [dict(code=code, title=f'公告本公司名稱由「{name}股份有限公司」更名為「新{name}股份有限公司」')
+            for code, name in zip(groups, '甲乙丙丁')]
+    docs[1]['title'] += '，公告期間：１１０年１月２日至１１０年４月１日'
+    vectors = [[1] + [0]*7, [3] + [1]*7, [4, 3] + [0]*6, [2, 2] + [0]*6]
+    ranked = rank_companies(groups, {}, docs, vectors)
+    assert ranked['1001']['semantic'] == [
+        ['1003', .8, 0, 2, '公司更名'], ['1002', .75, 0, 1, '公司更名']]
