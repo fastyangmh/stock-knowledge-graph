@@ -1,8 +1,8 @@
-# 融資融券的私有擷取與上櫃匯入
+# 融資融券的私有擷取與兩市匯入
 
 ## 使用範圍
 
-研究匯入只接受[政府資料集 11387](https://data.gov.tw/dataset/11387) 內指定的單日 CSV。
+上市須先[逐股查證交易日](#上市交易日查證與匯入)。上櫃接受[政府資料集 11387](https://data.gov.tw/dataset/11387) 內指定的單日 CSV。
 金融監督管理委員會證券期貨局提供、證券櫃檯買賣中心發布，依
 [政府資料開放授權條款第 1 版](https://data.gov.tw/license)保留顯名。
 [櫃買中心使用條款](https://www.tpex.org.tw/zh-tw/gtsm_disclaimer.html?l=zh-tw)對已授權政府平臺的資料有例外。
@@ -165,7 +165,7 @@ uv run --locked python -m local.crawl_financial --datasets 11680
   五欄都有值，融資以前日加買進扣賣出和現金償還，融券以前日加賣出扣買進和現券償還。
   `checked_balances` 分別記錄可驗算列數。完整列不符等式時拒收整檔。
 - CSV 未明載交易日。報告省略 `trade_date`，同批其他日檔仍按其自身的交易日檢查。
-  明示 `--trade-date` 時請另批下載。研究入口 `local.margin_import --market TWSE` 仍拒絕匯入。
+  明示 `--trade-date` 時請另批下載。上市研究匯入另須加 `--history-report`。
 
 2026 年 12 月 17 日 WSL2 取得檔名產製日 12 月 16 日的 CSV。以
 [同源 OpenAPI 規格](https://openapi.twse.com.tw/v1/swagger.json) 的
@@ -268,3 +268,107 @@ uv run --locked python -m local.crawl_financial --datasets 11632 17249 11387
 欄位齊全可驗算餘額的融資 259 列、融券 35 列均相符。
 
 同源實測仍無法確定跨日差異原因、正式修訂、數量尺度、上市交易日及空白含義。
+
+## 資券列印頁與原件逐欄核對
+
+2026-12-23 在 WSL2 Chromium 閱覽兩市列印頁。先核對已保存的 CSV、收據及批次報告，
+再依代號比對當次頁面。頁面只在記憶體檢視。本機留存網址、查核時間、雜湊與比對統計。
+下列結果只適用這些版本。列印頁與 CSV 出自同一發布者，不能當成獨立佐證。
+
+### 上市四份原件
+
+以 11680 檔名產製日作為查詢候選，從[證交所融資融券餘額](https://www.twse.com.tw/zh/trading/margin/mi-margn.html)
+選全部類別，核對[列印頁](https://www.twse.com.tw/exchangeReport/MI_MARGN?response=html&selectType=ALL&date=20261222)
+的信用交易統計和融資融券彙總標題日期。逐日檢查兩邊代號唯一、集合相同。
+數量去除頁面千分位後比數值，CSV 空白另計。下表日期均在 2026 年 12 月。
+
+| 產製日及頁面所列日期 | 共同代號 | 非空白數量相同 | 空白對應頁面零 | 名稱不同 |
+| --- | ---: | ---: | ---: | ---: |
+| 16 日 | 1,321 | 10,009 | 7,164 | 1 |
+| 17 日 | 1,321 | 9,739 | 7,434 | 1 |
+| 18 日 | 1,321 | 9,857 | 7,316 | 1 |
+| 22 日 | 1,321 | 9,621 | 7,552 | 0 |
+
+- 每份 13 欄共 17,173 格。另將四份 CSV 兩兩錯日比對，僅計共同代號且兩側皆有值的數量格，
+  六組各有 5,615 至 6,155 格不同。前三份名稱差異均為同一代號，原件是舊簡稱，
+  回查頁是新簡稱，與[主檔異動](INDUSTRY.md#同季增列與缺列)相符。保留原件名稱。
+- 頁面彙總表兩個限額欄都標示次一營業日限額。信用交易統計的融資及融券以交易單位列示。
+  分別加總 CSV 買進、賣出、償還、前日及今日餘額的非空白值，四日共 40 項相符。
+  不據此推定個別商品每交易單位的股數。
+- 四份 CSV 的數量可對應到上述報表日期，數量欄均無明示零，空白在本次頁面均顯示零。
+  未取得通用的交易日綁定及缺值規則。不得回填日期、補零或用目前名稱改寫歷史。
+
+### 上櫃備註與單位
+
+12 月 22 日 11387 與[櫃買中心列印頁](https://www.tpex.org.tw/web/stock/margin_trading/margin_balance/margin_bal_result.php?l=zh-tw&o=htm)
+日期相符，930 個代號及名稱相同，17 欄共 15,810 個數值相符。頁面前資餘額、前券餘額及
+資券相抵標示張，兩個使用率標示百分比。此網址會換日，須先核對頁首日期。
+
+用瀏覽器 `innerText` 比較有 169 筆備註因連續空格折疊而不同。
+改讀儲存格 `textContent` 並只去除首尾空白，930 筆均與 CSV 相符。
+取全部四位數代號分兩批匯入，核回 813 檔、13,821 筆數值的日期、單位、欄位、
+列號和原件雜湊。文件保留備註內部空格，數量仍用 `source_reported`。
+
+### 重跑匯入邊界
+
+在 WSL2、Python 3.11.14 使用上述真實 CSV 及收據。按表中四日各跑一次上市指令。
+Bash 變數 `listed` 指向該批含 `manifest.json` 的 11680 目錄，`day` 為對照日期
+（YYYY-MM-DD），`symbol` 為該表任一四位數代號，`out` 為原件目錄外的新私有目錄。
+
+```bash
+uv run --locked python -m local.margin_import --market TWSE \
+  --manifest "$listed/manifest.json" --trade-date "$day" --symbols "$symbol" \
+  --output "$out/listed-$day.json"
+```
+
+當時四次退出碼均為 1，訊息均為 `11680 CSV is undated`，沒有建立輸出檔。
+CLI 在讀取原件前就拒絕 TWSE，這一步只驗市場限制。上表數量另由原件與列印頁對照。
+
+上櫃另跑兩次。`otc` 指向 11387 原件目錄，依代號字串遞增排序全部四位數代號，
+保留前導零。每次把該批代號放進 Bash 陣列 `symbols`，用 `batch` 區分輸出。
+
+```bash
+uv run --locked python -m local.margin_import --market TPEX \
+  --manifest "$otc/manifest.json" --trade-date 2026-12-22 --symbols "${symbols[@]}" \
+  --output "$out/otc-$batch.json"
+```
+
+第一批 450 檔、第二批 363 檔，退出碼均為 0。按代號與 `source_column` 核對
+`chip_metrics`，再核對 `documents` 的備註。CSV 備註去除首尾空白後，若仍有文字，
+文件保留該文字及內部空格。若為空字串，文件顯示「空白」。本次匯入有 588 檔屬後者。
+
+## 上市交易日查證與匯入
+
+`twse-margin-1` 只將政府 CSV 中已核對日期的指定股票匯入私有研究。
+依[證交所使用條款](https://www.twse.com.tw/zh/terms/use.html)，不以程式抓取列印頁。
+使用[歷史爬蟲](FINANCIAL_CRAWLER.md#指定期間的歷史資料擷取)的有日期資券收據作本機對照。
+資訊來源為臺灣證券交易所，芬麥數據股份有限公司處理提供，詳見[使用界線](DATA_SOURCES.md#歷史資料核對)。
+
+`listed` 指向該批 11680 目錄，`day` 是候選交易日，`history` 指向歷史爬蟲的批次目錄。
+`symbols` 為要查證的四位數代號 Bash 陣列，`out` 為兩個原件目錄外的私有目錄。
+
+```bash
+uv run --locked python -m local.margin_import --market TWSE \
+  --manifest "$listed/manifest.json" --history-report "$history/report.json" \
+  --trade-date "$day" --symbols "${symbols[@]}" --output "$out/checked-$day.json"
+```
+
+- 離線重驗政府收據與全檔格式、可算餘額及精確整數範圍。逐股取唯一 `margin` 收據，
+  全批逐一核對請求網址及狀態。批次未結束時拒收。終止後可核對失敗前已保存的代號。
+  按固定檔名讀取整批成功原件，重核查詢、時間、大小、雜湊和資料摘要。每檔上限 8 MiB，所選股票的資券原件另有合計 8 MiB 上限。
+- 13 欄數量須在回傳期間唯一匹配候選日，該列須有非零值，註記只去首尾空白。
+  同一份收據綁定日期後，登錄與重播拒絕日期衝突。不能排除未回傳日期或同源錯誤。未選股票不綁定日期。
+  零可對應 CSV 空白，空白不補值。後版空白遮蔽前值。數量沿用 `source_reported`，
+  不換算股張。限額依前述欄位核對標示次一營業日。
+- `date_references` 保存歷史批次報告的 SHA-256，內嵌所選代號的完整對照原件與收據，授權範圍限私有核對。
+  `reviewed_at` 為兩邊收件時間最晚者，實際登錄後才能在研究截止看到。來源版本按政府收件時間排序。
+  重新查證使用新的輸出路徑。備份時以不同名稱保存各日批次及歷史對照批次。歷史批次須含原始 `report.json` 及整批所有成功回應，含未選代號。若只需單一股票，請先以該代號單獨擷取。
+
+2026-12-24 在 WSL2 Python 3.11.14 驗證 `twse-margin-1`。選三個公開樣本，
+以 `--datasets margin --start 2026-12-16 --end 2026-12-23` 取得每股六日資料。
+依上方命令分別匯入 12 月 22、23 日兩份各 1,321 列的原件。依上櫃範例共用同一研究庫，
+先登錄前檔並記錄報告 `known_at`，再登錄後檔、重送後檔，最後以第一版 `--known-at` 重播。
+逐筆核回 CSV 列號、欄位、原值、單位與雜湊，SQLite 先有 33 筆，再有 64 筆，重送未增加，
+舊截止仍為 33 筆。四版稽核與本機還原通過，46 檔、47 引用，兩次匯入與驗收腳本退出碼均為 0。
+
+[2026-12-24 核對與還原命令](VERIFICATION-2026-12-24-LISTED-MARGIN.md)記錄程式版本與輸入範圍。

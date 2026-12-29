@@ -1,7 +1,9 @@
-"""Import a dated, saved TPEx margin trading receipt into private daily research."""
+"""Import a date-checked margin trading receipt into private daily research."""
 import re
 from decimal import Decimal
+from pathlib import Path
 
+from .listed_margin import COLUMNS as LISTED_COLUMNS
 from .chip_import import DailyReport, capture_parser, import_capture
 
 METRIC_BY_COLUMN = {
@@ -58,13 +60,32 @@ REPORT = DailyReport(11387, 'margin', 'tpex-margin-3', COLUMNS,
                      row_values, document)
 
 
+def listed_document(name, trade_date, row):
+    return (f'{name} {trade_date} 上市融資融券餘額',
+            f'{name} 的融資與融券取自證交所彙總表。限額適用次一營業日。註記為「{row[-1].strip() or "空白"}」。')
+
+
+LISTED_METRICS = {
+    'financing_buy': '融資買進', 'financing_sell': '融資賣出', 'financing_repayment': '融資現金償還',
+    'financing_previous_balance': '融資前日餘額', 'financing_balance': '融資今日餘額',
+    'financing_next_limit': '融資限額', 'short_buy': '融券買進', 'short_sell': '融券賣出',
+    'short_repayment': '融券現券償還', 'short_previous_balance': '融券前日餘額',
+    'short_balance': '融券今日餘額', 'short_next_limit': '融券限額', 'offset': '資券互抵',
+}
+LISTED = DailyReport(11680, 'margin', 'twse-margin-1', LISTED_COLUMNS, LISTED_METRICS,
+                     dict.fromkeys(LISTED_METRICS, 'source_reported'), None, listed_document, 'TWSE', '股票代號')
+
+
 def main(argv=None):
     parser = capture_parser(__doc__)
     parser.add_argument('--market', required=True, choices=('TPEX', 'TWSE'))
+    parser.add_argument('--history-report', type=Path, help='local crawl_history margin report for 11680')
     args = parser.parse_args(argv)
-    if args.market == 'TWSE':
-        raise ValueError('11680 CSV is undated')
-    import_capture(REPORT, args)
+    if args.market == 'TWSE' and not args.history_report:
+        raise ValueError('11680 CSV is undated, use --history-report')
+    if args.market == 'TPEX' and args.history_report:
+        raise ValueError('--history-report only applies to TWSE')
+    import_capture(LISTED if args.market == 'TWSE' else REPORT, args, history_report=args.history_report)
 
 
 if __name__ == '__main__':

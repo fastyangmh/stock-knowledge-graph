@@ -5,6 +5,7 @@ import re
 from itertools import chain
 
 from .announcement_evidence import announcement_records, document_rank
+from .chip_evidence import missing_listed_cells
 from .dates import timestamp
 from .quarterly_observations import (audit_quarterly_facts, cashflow_input, missing_cells,
                                      observation_rank, validate_quarterly_replacement)
@@ -41,6 +42,8 @@ def record_available_at(group, row):
 
 def observed_records(group, payload):
     rows = payload.get(group, [])
+    if group == 'chip_metrics':
+        return chain(rows, missing_listed_cells(payload))
     return chain(rows, missing_cells(payload)) if group == 'financial_metrics' else rows
 
 

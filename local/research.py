@@ -7,7 +7,7 @@ The ledger preserves normalized observations; public data/ is never modified.
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import hashlib
 import json
 import math
@@ -74,7 +74,12 @@ def attach_metrics(conn, payload):
     return count
 
 
-def _read_last(root):
+def _read_last(root, *, for_output):
+    from .bundle_audit import MANUAL_STAGE_PREFIX, audit_bundle
+
+    # Even the first interrupted manual promotion can have a marker but no latest.
+    if for_output and any(path.name.startswith(MANUAL_STAGE_PREFIX) for path in root.iterdir()):
+        raise ValueError("pending manual update: use a separate output root for standalone research")
     pointer = root/"latest.json"
     if not pointer.exists():
         return None
@@ -94,10 +99,11 @@ def _read_last(root):
     info = strict_json(body)
     if info.get("engine") != ENGINE_VERSION or info.get("run") != name or info.get("status") != "complete":
         raise ValueError("prior bundle is incomplete")
+    if for_output and ("previous_run" in obj or "manual_previous_run" in info):
+        raise ValueError("manual update catalog: use a separate output root for standalone research")
     if file_digest(database) != info.get("graph_db_sha256"):
         raise ValueError("prior graph database changed; refusing unsafe cache reuse")
     # Validate all saved evidence, not only the database used for vector reuse.
-    from .bundle_audit import audit_bundle
     audit_bundle(root, name, expected_report_sha=obj["report_sha256"])
     return database
 
@@ -173,12 +179,13 @@ def run(input_file, symbols, *, history_db, output_root, analysis="none", known_
         raise ValueError("research input changed after normalization")
     input_payload = strict_json(body)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    ledger.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive_lock(root), closing(sqlite3.connect(ledger)) as ledger_conn:
-        prior = _read_last(root)
+    with exclusive_lock(root), ExitStack() as stack:
+        prior = _read_last(root, for_output=True)
         if prior is None and analysis == "semantic" and cache_root is not None:
             # The manual updater holds the catalog lock and stages output separately.
-            prior = _read_last(guarded(cache_root))
+            prior = _read_last(guarded(cache_root), for_output=False)
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        ledger_conn = stack.enter_context(closing(sqlite3.connect(ledger)))
         # Closing an uncommitted connection rolls back every staged observation.
         ledger_conn.execute("BEGIN IMMEDIATE")
         snapshot, news_hashes = record_snapshot_with_news_hashes(

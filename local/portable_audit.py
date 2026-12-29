@@ -8,6 +8,7 @@ import sqlite3
 from .announcement_evidence import ANNOUNCEMENTS, announcement_receipt
 from .bundle_audit import catalog
 from .chip_evidence import CATALOG_IDS, chip_receipt
+from .margin_import import LISTED
 from .news_index import CATALOGS as NEWS_CATALOGS, NewsIndexes, check_market_evidence, check_notice_evidence, exclude_news_references, validate_news
 from .industry_evidence import INDUSTRIES, industry_receipt
 from .offline_receipt import response_name
@@ -82,6 +83,28 @@ class References:
                 return
         raise ValueError(f"missing paired offline receipt and response in {owner}")
 
+    def require_margin_history(self, root, owner, references):
+        """Require the original crawler batch, even for a partial selection."""
+        from .listed_margin_date import history_report, reference_name
+        from .offline_receipt import MAX_RECEIPT
+        sha = next(iter(references.values()))['history_batch_sha256']
+        for entry in self.by_digest.get(sha, []):
+            path = Path(entry['path'])
+            if entry['class'] != 'raw' or path.name != 'report.json' or entry['bytes'] > MAX_RECEIPT:
+                continue
+            records = history_report((root/path).read_bytes())
+            for symbol, reference in references.items():
+                if canonical(records.get(reference_name(symbol))) != canonical(reference['receipt']):
+                    raise ValueError('history receipt differs from original batch')
+            if all(any(item['class'] == 'raw' and item['path'] == (path.parent/name).as_posix()
+                       and item['bytes'] == record['bytes'] for item in self.by_digest.get(record['sha256'], []))
+                   for name, record in records.items()):
+                self.record(owner, 'history_report', sha, path.as_posix())
+                for name, record in records.items():
+                    self.record(owner, 'history_response', record['sha256'], (path.parent/name).as_posix())
+                return
+        raise ValueError('missing paired margin history report and responses')
+
     def report(self):
         return [dict(owner=o, field=f, sha256=s, target=t) for o, f, s, t in sorted(self.rows)]
 
@@ -118,6 +141,8 @@ def ledger_sources(root, conn, refs):
         if (is_news or chip_receipt(payload)
                 or announcement_receipt(payload, conn) or industry_receipt(payload)):
             refs.require_capture(owner, meta)
+            if not is_news and meta.get('adapter_version') == LISTED.version:
+                refs.require_margin_history(root, owner, payload['date_references'])
         else:
             for entry in meta.get("source_snapshots", []):
                 refs.require_file(owner, "source_snapshot", entry["sha256"], {"raw"}, size=entry.get("bytes"))

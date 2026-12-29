@@ -19,15 +19,26 @@ TOPICS = {
     '買回股份': ('庫藏股', '買回股份', '買回本公司股份'),
     '增資': ('增資',), '減資': ('減資',), '股利': ('股利', '股息'),
     '公司債': ('公司債',), '資安事件': ('資安事件', '資通安全事件', '駭客攻擊'),
-    '設備取得': ('取得機器', '取得營業用機器', '取得設備'),
+    '設備取得': ('取得機器', '取得營業用機器', '取得設備', '取得供營業用機器設備', '取得供營業用之機器設備'),
     '使用權資產': ('使用權資產',), '公開收購': ('公開收購',),
     '股份交換': ('股份交換',), '注意交易': ('注意交易資訊',), '澄清報導': ('澄清',), '股份轉換': ('股份轉換',),
 }
 
 
+ROC_DATE = r'[0-9０-９]{2,3}年[0-9０-９]{1,2}月[0-9０-９]{1,2}日'
+COMPANY_RENAME = re.compile(
+    r'公告本公司名稱由「([^「」]+股份有限公司)」更名為「([^「」]+股份有限公司)」'
+    rf'(?:[，,]公告期間[：:]{ROC_DATE}至{ROC_DATE})?。?'
+)
+
+
 def topics(title):
+    compact = re.sub(r'\s+', '', title)
+    rename = COMPANY_RENAME.fullmatch(compact)
+    if rename:
+        return {'公司更名'} if rename[1] != rename[2] else set()
     # A citation to the joint regulations does not identify which action occurred.
-    compact = re.sub(r'\s+', '', title).replace('資金貸與及背書保證處理準則', '')
+    compact = compact.replace('資金貸與及背書保證處理準則', '')
     # Split 新增 only before known phrases to preserve 更新增資認股基準日.
     compact = re.sub(r'新增(?=資金貸[與予]|資本支出)', '新增 ', compact)
     return {label for label, words in TOPICS.items() if any(word in compact for word in words)}

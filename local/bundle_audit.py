@@ -26,6 +26,7 @@ from .validate_release import validate_data_dir
 VERSION = "research-catalog-1.0"
 MAX_BUNDLE_BYTES = 256 * 1024 * 1024
 MAX_FILES = 2000
+MANUAL_STAGE_PREFIX = ".research-stage-manual-"
 RUN = re.compile(r"[0-9a-f]{32}")
 SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -72,7 +73,7 @@ def _hash(body):
 
 
 def pending_pointer(root, run_id):
-    return guarded(root / (".research-stage-manual-" + run_id))
+    return guarded(root / (MANUAL_STAGE_PREFIX + run_id))
 
 
 def _stable_read(path, limit, error):
@@ -332,8 +333,8 @@ def catalog(root, *, max_runs=50, max_bytes=MAX_BUNDLE_BYTES):
             _require(len(entries) <= max_runs, "run_budget_exceeded")
         elif path.name.startswith(".research-stage-"):
             leftovers += 1
-            if path.name.startswith(".research-stage-manual-"):
-                run = path.name.removeprefix(".research-stage-manual-")
+            if path.name.startswith(MANUAL_STAGE_PREFIX):
+                run = path.name.removeprefix(MANUAL_STAGE_PREFIX)
                 _require(RUN.fullmatch(run), "invalid_pending_pointer")
                 if not (root/run).exists():
                     _require(pending_marker is None, "multiple_pending_versions")

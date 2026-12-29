@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
@@ -16,7 +17,8 @@ from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo
 
 from . import (announcement_import, block_trades, chip_import, dealer_summary, industry_import, institutional_import,
-               listed_margin, margin_import, market_activity, market_prices, news_index, tpex_action_evidence, tpex_rankings, tpex_short_sales)
+               listed_margin, listed_sessions, margin_import, market_activity, market_prices, news_index,
+               tpex_action_evidence, tpex_rankings, tpex_short_sales)
 from .collect_official import NoRedirect, atomic_bytes
 from .dates import iso_date
 from .http_evidence import capture_response
@@ -60,12 +62,24 @@ class RejectedCapture(ValueError):
     """A diagnostic safe for the run report, without server-supplied text."""
 
 
-def listed_margin_report(body, headers, received):
-    try:
-        info = listed_margin.production_info(headers, received.astimezone(ZoneInfo('Asia/Taipei')).date())
-    except ValueError as exc:
-        raise RejectedCapture('invalid_filename') from exc
-    return dict(info, **listed_margin.summary(body))
+@dataclass(frozen=True)
+class UndatedReport:
+    prefix: str
+    summarize: Callable
+
+    def __call__(self, body, headers, received):
+        try:
+            disposition, = headers.get_all('Content-Disposition', [])
+            pattern = rf'attachment; filename="({self.prefix}_ALL_([0-9]{{8}})[.]csv)"'
+            match = re.fullmatch(pattern, disposition or '')
+            if not match:
+                raise ValueError('missing production date')
+            produced = report_date(match[2])
+            if produced > received.astimezone(ZoneInfo('Asia/Taipei')).date():
+                raise ValueError('future production date')
+        except ValueError as exc:
+            raise RejectedCapture('invalid_filename') from exc
+        return dict(filename=match[1], production_date=produced.isoformat(), **self.summarize(body))
 
 
 @dataclass(frozen=True)
@@ -73,7 +87,7 @@ class Resource:
     source_id: str
     url: str
     reviewed_at: str = '2026-12-16'
-    undated_report: Callable | None = None
+    undated_report: UndatedReport | None = None
     format: str = 'csv'
     max_bytes: int = MAX_RESPONSE
 
@@ -93,9 +107,15 @@ RESOURCES = {
     20757: Resource('tpex-industry-20757', 'https://mopsfin.twse.com.tw/opendata/t187ap14_O.csv', reviewed_at='2026-12-17'),
     18415: Resource('twse-mops-18415', 'https://mopsfin.twse.com.tw/opendata/t187ap04_L.csv', reviewed_at='2026-12-17'),
     18418: Resource('tpex-mops-18418', 'https://mopsfin.twse.com.tw/opendata/t187ap04_O.csv', reviewed_at='2026-12-17'),
+    11676: Resource('twse_odd_11676', 'https://www.twse.com.tw/exchangeReport/TWT53U?response=open_data',
+                    reviewed_at='2026-12-23',
+                    undated_report=UndatedReport('TWT53U', partial(listed_sessions.summary, 11676))),
+    11678: Resource('twse_fixed_11678', 'https://www.twse.com.tw/exchangeReport/BFT41U?response=open_data',
+                    reviewed_at='2026-12-23',
+                    undated_report=UndatedReport('BFT41U', partial(listed_sessions.summary, 11678))),
     11680: Resource('twse_margin_11680',
                     'https://www.twse.com.tw/exchangeReport/MI_MARGN?response=open_data&selectType=ALL',
-                    reviewed_at='2026-12-17', undated_report=listed_margin_report),
+                    reviewed_at='2026-12-17', undated_report=UndatedReport('MI_MARGN', listed_margin.summary)),
     11857: Resource('tpex_dealer_11857', 'https://www.tpex.org.tw/web/stock/3insti/dealer_trading/'
                     'dealtr_hedge_result.php?l=zh-tw&t=D&type=buy&o=data', reviewed_at='2026-12-17'),
     11856: Resource(CHIP[11856].source_id, 'https://www.tpex.org.tw/web/stock/3insti/DAILY_TradE/'
@@ -295,7 +315,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('local/private/financial-captures'))
     parser.add_argument('--datasets', action='extend', nargs='+', required=True, type=int, choices=RESOURCES)
-    parser.add_argument('--trade-date', type=iso_date, help='require this date on dated daily reports (incompatible with 11680)')
+    undated = ', '.join(str(n) for n, resource in RESOURCES.items() if resource.undated_report is not None)
+    parser.add_argument('--trade-date', type=iso_date,
+                        help=f'require this date on dated daily reports (incompatible with {undated})')
     args = parser.parse_args(argv)
     if len(set(args.datasets)) != len(args.datasets):
         parser.error('duplicate datasets')

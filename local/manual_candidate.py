@@ -6,7 +6,8 @@ import uuid
 from contextlib import closing
 
 from . import research
-from .bundle_audit import MAX_BUNDLE_BYTES, audit_bundle, check_catalog_entries, manual_pointer, pending_pointer
+from .bundle_audit import (MANUAL_STAGE_PREFIX, MAX_BUNDLE_BYTES, audit_bundle, check_catalog_entries,
+                           manual_pointer, pending_pointer)
 from .collect_official import atomic_bytes
 from .manual_sources import optional_json, read_json
 from .portable_audit import check_history
@@ -40,7 +41,7 @@ def stage_candidate(plan, market, job, through, report):
             'job': job.name, 'run': built['run'],
             'report_sha256': research.file_digest(guarded(candidate/built['run']/'report.json'))}))
     current = optional_json(pointer_path)
-    staged = any(runs.glob('.research-stage-manual-*'))
+    staged = any(runs.glob(MANUAL_STAGE_PREFIX + '*'))
     try:
         pointer = manual_pointer(candidate/'latest.json')
         pointer['previous_run'] = previous and previous['run']
@@ -112,7 +113,7 @@ def check_pending(runs, job, current):
         pending_run = staged['run']
     missing_pointer = False
     for path in runs.iterdir():
-        if path.name.startswith('.research-stage-manual-'):
+        if path.name.startswith(MANUAL_STAGE_PREFIX):
             if not pending_run or path != pending_pointer(runs, pending_run):
                 raise ValueError('pending promotion must be resumed by its original job')
             pointer = manual_pointer(path, pending=True)
