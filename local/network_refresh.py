@@ -12,16 +12,18 @@ import time
 from . import collect_official, crawl_financial, source_registry
 from .collect_official import atomic_bytes
 from .network_schema import INCOME
+from .announcement_evidence import MARKETS
 from .dates import iso_date
 from .research_history import strict_json_value
-from .network_export import DatasetError, TAIPEI, batch_file, company_feed, export, price_receipt, read_prices, reading
+from .network_export import (DatasetError, TAIPEI, batch_file, company_feed, export, price_receipt,
+                             read_prices, reading, saved_entry)
 from .offline_receipt import MAX_RECEIPT, MAX_RESPONSE, read_private
 from .market_prices import FEEDS
 from .validate_release import validate_data_dir
 from .safety import exclusive_lock, guarded_private_path
 
 
-REPORTS = (18415, 18418, 20756, 20757, *INCOME['twse'], *INCOME['tpex'])
+REPORTS = (*MARKETS, 20756, 20757, *INCOME['twse'], *INCOME['tpex'])
 
 
 def write(path, record):
@@ -53,15 +55,7 @@ def copy_prices(source, history, expected, as_of, report, previous=None):
 def completed_folder(source, dataset, report, trade=None):
     report['dataset'] = dataset
     folder = batch_file(source, dataset)
-    body = read_private(folder.parent/'report.json', MAX_RECEIPT)
-    items = strict_json_value(body, max_bytes=MAX_RECEIPT)
-    if not isinstance(items, list) or not all(isinstance(r, dict) for r in items):
-        raise ValueError('invalid batch report')
-    entry, = [r for r in items if r.get('id') == dataset]
-    if entry.get('status') != 'saved':
-        raise ValueError('incomplete batch')
-    if trade is not None and entry.get('trade_date') != trade.isoformat():
-        raise ValueError('inconsistent price batch date')
+    saved_entry(folder.parent, dataset, trade)
     return folder
 
 
@@ -153,6 +147,10 @@ def refresh(root, args):
         days = days[-19:]
         report['receipts'] = {}
         history = [copy_prices(seed/d.isoformat(), run/'history', d, as_of, report, receipts) for d in days]
+        stage('announcement-history')
+        captures = [guarded_private_path(path) for path in args.announcement_history]
+        report['announcement_history'] = [str(path) for path in captures]
+        stage('sources')
         source = run/'sources' if args.fetch else guarded_private_path(args.replay)
         report['sources'] = str(source)
         if args.fetch:
@@ -171,10 +169,12 @@ def refresh(root, args):
                 company_sources(source, market)
         stage('network')
         for dataset in REPORTS:
-            completed_folder(source, dataset, report)
+            if dataset not in MARKETS:
+                completed_folder(source, dataset, report)
         report.pop('dataset')
         output = run/'preview'
-        export(source, history, output, price_capture=run/'history'/trade.isoformat())
+        export(source, history, output, price_capture=run/'history'/trade.isoformat(),
+               announcement_history=captures, require_report=True)
         raw = (output/'manifest.json').read_bytes()
         graph = json.loads(raw)['network']
         if graph['days'] != [d.isoformat() for d in days + [trade]]:
@@ -191,6 +191,8 @@ def refresh(root, args):
     except Exception as error:  # The CLI reports the failing stage, never raw input or credentials.
         if isinstance(error, DatasetError):
             report['dataset'] = error.dataset
+            if error.checking:
+                report['checking'] = error.checking.isoformat()
         report.update(status='failed', error=type(error).__name__)
         write(run/'status.json', report)
         print(run/'status.json', report['stage'], report['error'])
@@ -204,6 +206,7 @@ def main(argv=None):
     parser.add_argument('--root', required=True, type=Path)
     parser.add_argument('--seed', type=Path)
     parser.add_argument('--trade-date', type=iso_date)
+    parser.add_argument('--announcement-history', action='append', type=Path, default=[])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--fetch', action='store_true')
     mode.add_argument('--replay', type=Path)

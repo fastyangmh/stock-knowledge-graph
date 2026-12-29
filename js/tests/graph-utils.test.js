@@ -156,4 +156,14 @@ test('company selection checks date consistency and leads with a full ranking',(
   net.days=['2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-21'];
   assert.throws(()=>U.companyEntries(net,'2026-12-20'));
   assert.equal(U.companyEntries(net,'2026-12-21')[0].ticker,'1002');
+  net.companies['1002'].semantic.pop();
+  assert.equal(U.companyEntries(net,'2026-12-21')[0].ticker,'1002');
+  assert.match(U.announcementLocator({code:'1002',row:2,at:'2026-12-12T12:34:00+08:00',captured_on:'2026-12-15'}),/擷取 2026-12-15/);
+});
+
+test('announcement dates identify only represented captures in date order',()=>{
+  const net={as_of:'2026-01-08',documents:[{},{}]};
+  assert.equal(U.announcementSample(net),'2026-01-08 擷取');
+  net.documents=['2026-01-07','2026-01-05','2026-01-07'].map(captured_on=>({captured_on}));
+  assert.equal(U.announcementSample(net),'主旨擷取日 2026-01-05、2026-01-07。歷史主旨僅供對照，公告可能已更正或撤回。');
 });

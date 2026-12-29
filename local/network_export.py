@@ -10,22 +10,24 @@ from zoneinfo import ZoneInfo
 
 from . import announcement_import, crawl_financial, daily_analysis
 from .dates import analysis_cutoff
+from .announcement_evidence import MARKETS
 from .market_prices import FEEDS, FIELDS, quote_records, open_close
 from .network_schema import INCOME, REVISION, public_title
 from .official_adapter import csv_rows, dataset_profile, number, month_end
-from .offline_receipt import read_receipt, verified_entry, read_private, MAX_RESPONSE
+from .offline_receipt import read_receipt, verified_entry, read_private, MAX_RESPONSE, MAX_RECEIPT
 from .public_network import build_network
 from .safety import guarded_private_path
-from .research_history import validate_payload
+from .research_history import validate_payload, strict_json_value
 from .validate_release import validate_data_dir
 
 TAIPEI = ZoneInfo('Asia/Taipei')
 
 
 class DatasetError(ValueError):
-    def __init__(self, dataset, cause):
+    def __init__(self, dataset, cause, *, checking=None):
         super().__init__(str(cause))
         self.dataset = dataset
+        self.checking = checking
 
 
 @contextmanager
@@ -192,18 +194,79 @@ def company_rows(root, market, classification, day, quote_names):
     return quarter, month, companies
 
 
-def headlines(root, dataset, day, companies):
-    manifest, body, _ = captured(root, dataset, day)
+def saved_entry(capture, dataset, trade=None):
+    body = read_private(capture/'report.json', MAX_RECEIPT)
+    items = strict_json_value(body, max_bytes=MAX_RECEIPT)
+    if not isinstance(items, list) or not all(isinstance(r, dict) for r in items):
+        raise ValueError('invalid batch report')
+    entry, = [r for r in items if r.get('id') == dataset]
+    if entry.get('status') != 'saved':
+        raise ValueError('incomplete batch')
+    if trade is not None and entry.get('trade_date') != trade.isoformat():
+        raise ValueError('inconsistent price batch date')
+    return entry
+
+
+def announcement_batch(folder, dataset, *, require_report):
+    manifest, body = read_receipt(folder / 'manifest.json', dataset)
+    verified_entry(crawl_financial.reviewed_source(dataset), dataset, manifest, body)
     payload = announcement_import.project(manifest, body, dataset, record=None)
     validate_payload(payload)
-    if len({doc['source_report_date'] for doc in payload['documents']}) != 1:
-        raise ValueError('mixed announcement report dates')
-    locations = {row['document_id']: row['csv_records'][0] for row in payload['metadata']['records']}
-    for doc in payload['documents']:
-        title = public_title(doc['title'])
-        code = doc['stock_ids'][0].removeprefix('TW:')
-        if title and code in companies:
-            yield dict(code=code, title=title, row=locations[doc['document_id']], at=doc['published_at'])
+    counts = crawl_financial.announcement_counts(payload)
+    if require_report:
+        entry = saved_entry(folder.parent, dataset)
+        if any(type(entry.get(k)) is not type(v) or entry[k] != v for k, v in counts.items()):
+            raise ValueError('inconsistent announcement report')
+    received = analysis_cutoff(payload['metadata']['observed_at']).astimezone(TAIPEI)
+    return received.date(), payload
+
+
+def announcement_documents(root, day, companies, history, *, require_report):
+    if len(history) > 9:
+        raise ValueError('too many announcement captures')
+    batches = {}
+    for capture in [*history, None]:
+        pair = {}
+        captured_on = None
+        for dataset in MARKETS:
+            with reading(dataset):
+                folder = batch_file(root, dataset) if capture is None else capture / str(dataset)
+                date, pair[dataset] = announcement_batch(folder, dataset, require_report=require_report)
+                if captured_on is not None and captured_on != date:
+                    raise ValueError('announcement market dates differ')
+                if capture is None and date != day:
+                    raise ValueError('inconsistent network acquisition dates')
+                if capture is not None and (date >= day or date in batches):
+                    raise ValueError('expected distinct earlier announcement captures')
+                captured_on = date
+        batches[captured_on] = pair
+
+    return merged_headlines(batches, companies, include_dates=bool(history))
+
+
+def merged_headlines(batches, companies, *, include_dates):
+    seen = {}
+    documents = []
+    for date, pair in sorted(batches.items()):
+        for dataset, payload in pair.items():
+            market = MARKETS[dataset]
+            records = {row['document_id']: row for row in payload['metadata']['records']}
+            for doc in payload['documents']:
+                key = doc['document_id']
+                record = records[key]
+                if key in seen:
+                    if seen[key] != record['posting_sha256']:
+                        raise DatasetError(dataset, 'conflicting announcement history', checking=date)
+                    continue
+                seen[key] = record['posting_sha256']
+                code = doc['stock_ids'][0].removeprefix('TW:')
+                title = public_title(doc['title'])
+                if title and code in companies and companies[code]['market'] == market:
+                    entry = dict(code=code, title=title, row=record['csv_records'][0], at=doc['published_at'])
+                    if include_dates:
+                        entry['captured_on'] = date.isoformat()
+                    documents.append(entry)
+    return documents
 
 
 def encode_titles(titles):
@@ -232,7 +295,7 @@ def price_history(history, current, day):
     return samples, quote_names
 
 
-def export(root, history, output, *, price_capture=None):
+def export(root, history, output, *, price_capture=None, announcement_history=(), require_report=False):
     root = guarded_private_path(root)
     with reading(18415):
         first = batch_file(root, 18415)
@@ -246,15 +309,15 @@ def export(root, history, output, *, price_capture=None):
         with reading(dataset):
             checked_folder(current / str(dataset), dataset, day)
     samples, quote_names = price_history(history, current, day)
-    companies, docs, periods = {}, [], set()
-    for market, sector, news in [('twse', 20756, 18415), ('tpex', 20757, 18418)]:
+    companies, periods = {}, set()
+    for market, sector in [('twse', 20756), ('tpex', 20757)]:
         quarter, month, rows = company_rows(root, market, sector, day, quote_names)
         periods.add((quarter, month))
         if companies.keys() & rows.keys():
             raise ValueError('duplicate cross-market company')
         companies.update(rows)
-        with reading(news):
-            docs.extend(headlines(root, news, day, rows))
+    docs = announcement_documents(root, day, companies, announcement_history,
+                                  require_report=require_report or bool(announcement_history))
     (quarter, month), = periods
     net = build_network(companies, docs, samples, day.isoformat(), quarter, month, encode_titles)
     trade = max(samples)

@@ -240,6 +240,10 @@ def industry_summary(dataset, manifest, body):
 def announcement_summary(dataset, manifest, body):
     payload = announcement_import.project(manifest, body, dataset, record=None)
     validate_payload(payload)
+    return announcement_counts(payload)
+
+
+def announcement_counts(payload):
     documents = payload['documents']
     dates = {doc['source_report_date'] for doc in documents}
     if len(dates) != 1:

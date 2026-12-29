@@ -253,7 +253,7 @@
     catalog(price,11549,'上市行情'); catalog(price,11371,'上櫃行情');
     const foot=element('p',undefined,panel);
     foot.className='note';
-    foot.append(net.as_of+' 擷取 · '+documents.length+' 則主旨 · 分數反映文字，制式公告也可能相似。選公司可切換，點圖中連線可查證據。 ');
+    foot.append(U.announcementSample(net)+' · '+documents.length+' 則主旨 · 分數反映文字，制式公告也可能相似。選公司可切換，點圖中連線可查證據。 ');
     safeLink(foot,'https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/'+net.model,
       '多語 MiniLM · '+net.model.slice(0,7));
     foot.append('資料整理自金融監督管理委員會證券期貨局開放資料。提供機關未替本分析背書。 ');

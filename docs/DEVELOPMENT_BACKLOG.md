@@ -233,6 +233,8 @@
 
 ### OPS-01｜完整手動更新流程
 
+[M5-14 跨日公告](../.scratch/m5-private-operations/issues/14-announcement-history.md) 可選擇合併較早的雙市場公告，逐則標示擷取日期。
+
 [M5-13 兩市關聯圖更新](../.scratch/m5-private-operations/issues/13-network-refresh.md) 已驗私有取件、跨日重算、同日重送及失敗保全。排程啟用與發布另行核對。
 
 **工作：** 將已完成的來源擷取、正規化、行情、research/alerts、audit與報告串成可選階段的手動入口；記錄失敗來源、資料新鮮度、缺檔與磁碟水位，不用手動拼接掩飾部分失敗。
