@@ -184,8 +184,13 @@
   function yoyLabel(row) {
     return row.yoy == null ? '缺值' : row.yoy.toFixed(2)+'%';
   }
+  function announcementSample(net) {
+    const dates = [...new Set(net.documents.map(doc=>doc.captured_on).filter(Boolean))].sort();
+    return dates.length ? '主旨擷取日 '+dates.join('、')+'。歷史主旨僅供對照，公告可能已更正或撤回。' : net.as_of+' 擷取';
+  }
   function announcementLocator(doc) {
-    return doc.code+' · '+doc.at.slice(0,19).replace('T',' ')+' · 第 '+doc.row+' 列';
+    return doc.code+' · '+doc.at.slice(0,19).replace('T',' ')
+      +(doc.captured_on?' · 擷取 '+doc.captured_on:'')+' · 第 '+doc.row+' 列';
   }
   function networkCoverage(net) {
     return Object.values(net.companies).filter(row=>row.semantic.length).length;
@@ -199,7 +204,8 @@
         !day(tradeDate) || net.days.at(-1)!==tradeDate) throw new Error('行情日期不一致');
     const codes = Object.keys(net.companies).sort();
     if (!codes.length || !codes.every(code => /^[0-9]{4}$/.test(code))) throw new Error('公司清單無效');
-    const focus = codes.find(code=>net.companies[code].semantic.length===3);
+    const focus = codes.find(code=>net.companies[code].semantic.length===3)
+      ?? codes.find(code=>net.companies[code].semantic.length);
     if (focus) codes.unshift(...codes.splice(codes.indexOf(focus),1));
     return codes.map(ticker => ({ticker, stock_id:'TW:'+ticker, path:'company:'+ticker,
       label:ticker+' '+net.companies[ticker].name}));
@@ -246,5 +252,5 @@
     return graph({stock_id:entry.stock_id, nodes:[...nodes.values()], edges, generated_at:net.as_of},entry);
   }
 
-  return Object.freeze({yoyLabel, announcementLocator, networkCoverage, companyHeadlines, companyEntries, companyGraph, GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, dailyDistribution, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
+  return Object.freeze({yoyLabel, announcementSample, announcementLocator, networkCoverage, companyHeadlines, companyEntries, companyGraph, GROUPS, MODES, RELATIONS, groupOf, graphPath, externalURL, manifest, dailyDistribution, counts, select, graph, verifyBytes, alerts, ALERT_STATUS});
 });

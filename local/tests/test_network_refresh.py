@@ -461,3 +461,83 @@ def test_interrupted_history_identifies_receipt(tmp_path):
     record = json.loads(report.read_bytes())
     assert record['status'] == 'running'
     assert record['dataset'] == 11371 and record['checking'] == '2020-01-06'
+
+
+def announcement_pair(folder, day, *, otc_title='法人說明會', otc_day=None):
+    import hashlib
+    from local.crawl_financial import RESOURCES
+    from local.tests.test_announcement_import import ROW, announcement_csv
+
+    report = []
+    for dataset, code in [(18415, '1000'), (18418, '2000')]:
+        raw = folder/str(dataset)
+        raw.mkdir(parents=True, exist_ok=True)
+        title = otc_title if dataset == 18418 else '法人說明會'
+        body = announcement_csv([*ROW[:3], code, '甲公司', title, *ROW[6:]]).encode()
+        date = otc_day if dataset == 18418 and otc_day else day
+        received = f'2020-01-{date:02d}T10:00:00+08:00'
+        entry = dict(id=dataset, catalog=f'https://data.gov.tw/dataset/{dataset}', url=RESOURCES[dataset].url,
+                     status='200', exit=0, error='', mime='text/csv', started_at=received, received_at=received,
+                     bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
+        (raw/f'{dataset}.response').write_bytes(body)
+        (raw/'manifest.json').write_text(json.dumps([entry]))
+        report.append(dict(id=dataset, status='saved', rows=1, announcements=1, report_date='2020-01-03'))
+    (folder/'report.json').write_text(json.dumps(report))
+    return ['--announcement-history', str(folder)]
+
+
+def test_older_announcement_pairs_deduplicate_before_filtering_and_preserve_latest(tmp_path):
+    from local.network_refresh import main
+    from local.crawl_financial import read_dataset
+
+    root, seed = tmp_path/'private', tmp_path/'seed'
+    populate(seed)
+    args = ['--root', str(root), '--trade-date', '2020-01-08']
+    pointer = root/'latest.json'
+    with patch('urllib.request.OpenerDirector.open', side_effect=responses(tmp_path, 8, title='法人說明會')), \
+            patch('time.sleep'), patch('local.network_export.encode_titles', return_value=[[1, 0]]*2):
+        assert main([*args, '--seed', str(seed), '--fetch']) == 0
+    source = root/json.loads(pointer.read_bytes())['run']/'sources'
+    replay = [*args, '--replay', str(source)]
+    old = tmp_path/'older'
+    history = [announcement_pair(tmp_path/f'pair-{day}', day) for day in range(8, 17)]
+    with patch('local.network_export.encode_titles', return_value=[[1, 0]]*2) as encode:
+        assert main([*replay, *sum(reversed(history), [])]) == 0
+        encode.assert_called_once_with(['法人說明會']*2)
+    success = pointer.read_bytes()
+    path = root/json.loads(success)['run']/'preview/manifest.json'
+    docs = json.loads(path.read_bytes())['network']['documents']
+    assert [(d['captured_on'], d['row']) for d in docs] == [('2020-01-08', 2)]*2
+
+    def rejected(*options):
+        before = set(root.glob('run-*'))
+        with patch('local.network_export.encode_titles', return_value=[[1, 0]]*2) as encode:
+            assert main([*replay, *options]) == 2
+            encode.assert_not_called()
+        assert pointer.read_bytes() == success
+        failure, = set(root.glob('run-*')) - before
+        return json.loads((failure/'status.json').read_bytes())
+
+    invalid = rejected('--announcement-history', 'data/')
+    assert invalid['stage'] == 'announcement-history' and 'dataset' not in invalid
+
+    def revoked(name):
+        item = read_dataset(name)
+        return dict(item, manual_capture_reviewed_at=None) if name == 'twse-mops-18415' else item
+
+    with patch('local.crawl_financial.read_dataset', side_effect=revoked):
+        assert rejected()['dataset'] == 18415
+    rejected(*sum(history, []), *announcement_pair(old, 7))
+    rejected(*history[0], *announcement_pair(old, 8))
+    assert rejected(*announcement_pair(old, 7, otc_day=6))['dataset'] == 18418
+    conflict = rejected(*announcement_pair(old, 7, otc_title='董事長異動'))
+    assert conflict['dataset'] == 18418 and conflict['checking'] == json.loads(success)['as_of']
+    options = announcement_pair(old, 7)
+    raw = old/'18418/18418.response'
+    raw.write_bytes(raw.read_bytes()+b' ')
+    assert rejected(*options)['dataset'] == 18418
+    announcement_pair(old, 7)
+    report = json.loads((old/'report.json').read_bytes())
+    for changes in [dict(rows=2), dict(announcements=True), dict(report_date='2020-01-04'), dict(status='failed')]:
+        (old/'report.json').write_text(json.dumps([report[0], dict(report[1], **changes)]))
+        assert rejected(*options)['dataset'] == 18418

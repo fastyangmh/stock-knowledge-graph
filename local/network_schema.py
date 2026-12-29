@@ -90,13 +90,17 @@ def validate_network(net):
         require(period <= iso_date(net['as_of']) and period.day == calendar.monthrange(period.year, period.month)[1])
         require(key != 'quarter' or period.month % 3 == 0)
     identities, locations = set(), set()
+    fields = {'code', 'at', 'title', 'row'}
+    if docs and isinstance(docs[0], dict) and 'captured_on' in docs[0]:
+        fields.add('captured_on')
     for doc in docs:
-        require(isinstance(doc, dict) and doc.keys() == {'code', 'at', 'title', 'row'})
+        require(isinstance(doc, dict) and doc.keys() == fields)
+        captured = iso_date(doc.get('captured_on', net['as_of']))
         require(text(doc['title'], 160) and public_title(doc['title']) == doc['title']
                 and type(doc['row']) is int and doc['row'] >= 2)
         require(isinstance(doc['code'], str) and doc['code'] in companies)
         require(isinstance(doc['at'], str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00', doc['at'])
-                and datetime.fromisoformat(doc['at']).date() <= iso_date(net['as_of']))
+                and datetime.fromisoformat(doc['at']).date() <= captured <= iso_date(net['as_of']))
         identity = doc['code'], doc['at']
         require(identity not in identities and datetime.fromisoformat(doc['at']) <= datetime.now(ZoneInfo('Asia/Taipei')))
         identities.add(identity)
@@ -109,7 +113,7 @@ def validate_network(net):
                 type(company['source']) is int and company['source'] in INCOME[company['market']])
         require(all(v is None or numeric(v) for v in (company['eps'], company['yoy'])))
     for doc in docs:
-        location = companies[doc['code']]['market'], doc['row']
+        location = companies[doc['code']]['market'], doc.get('captured_on', net['as_of']), doc['row']
         require(location not in locations)
         locations.add(location)
     by_sector = {}

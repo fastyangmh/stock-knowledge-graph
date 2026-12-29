@@ -56,6 +56,13 @@ def test_export_uses_announcement_titles_only_and_aligns_observations():
     assert value['companies']['1001']['price'] == []
     assert value['companies']['1001']['semantic'] == [['1002', 1, 0, 1, '法說會']]
     validate_network(value)
+    earlier = dict(docs[0], captured_on='2026-01-02')
+    later = dict(docs[1], captured_on='2026-01-03', row=earlier['row'])
+    validate_network({**value, 'documents': [earlier, later]})
+    for invalid in [docs[1], dict(later, captured_on='2026-01-02'), dict(later, captured_on='2026-01-06'),
+                    dict(later, captured_on='2026-01-01')]:
+        with pytest.raises(ValueError):
+            validate_network({**value, 'documents': [earlier, invalid]})
     for key, date in [('month', '2025-11-03'), ('quarter', '2025-10-31')]:
         with pytest.raises(ValueError, match='network'):
             validate_network({**value, key: date})
